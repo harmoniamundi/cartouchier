@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="13">
-<link rel="stylesheet" href="app/style.css?v=13">
+<meta name="app-version" content="15">
+<link rel="stylesheet" href="app/style.css?v=15">
 </head>
 <body>
 <header class="top">
@@ -263,6 +263,20 @@
     <label class="row">Fondu général (Échap et bouton fondu) <input id="fadeAll" type="number" min="0" max="20" step="0.1"> s</label>
     <label class="row">Fondu enchaîné de la file d'attente <input id="xfade" type="number" min="0" max="20" step="0.1"> s</label>
     <p class="hint">0 s : les sons de la file s'enchaînent sans blanc et sans chevauchement. Au-delà, ils se croisent en fondu (⤫ dans la zone En cours).</p>
+    <label class="row">Décompte en rouge sous <input id="endWarn" type="number" min="0" max="120" step="1"> s de la fin</label>
+    <h3>Apparence</h3>
+    <div class="theme-row">
+      <select id="themeSel" aria-label="Thème"></select>
+      <span class="theme-prev" id="themePrev"></span>
+    </div>
+    <div class="swatch-grid" id="themeVars"></div>
+    <label class="row">Intensité des couleurs des cartouches <input id="tileMix" type="range" min="15" max="90" step="1"><output id="tileMixOut"></output></label>
+    <div class="save-theme">
+      <input id="themeName" type="text" placeholder="Nom du thème à enregistrer" autocomplete="off">
+      <button type="button" id="themeSave" class="btn small">Enregistrer</button>
+      <button type="button" id="themeDel" class="btn small danger">Supprimer</button>
+    </div>
+    <p class="hint" id="themeHint"></p>
     <h3>Sorties audio</h3>
     <div class="outs">
       <label class="o-lbl" for="outSel">Antenne (cartouchier)</label>
@@ -298,6 +312,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=13"></script>
+<script src="app/app.js?v=15"></script>
 </body>
 </html>

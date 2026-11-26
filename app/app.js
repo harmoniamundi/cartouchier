@@ -97,11 +97,11 @@ function newTile(slot, cols) {
 }
 const MAX_COLS = 16, MAX_ROWS = 16;
 let state = {
-  sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0,
+  sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [],
   outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' },
 };
 function normalize(s) {
-  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, outputId: '', cueOutputId: '' }, s);
+  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], outputId: '', cueOutputId: '' }, s);
   out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' }, s.ui || {});
   out.sets = (s.sets || []).map(set => {
     const ns = Object.assign(newSet(set.name || 'Set'), set);
@@ -863,7 +863,7 @@ function updatePills() {
     const rem = v.end - pos;
     p.time.textContent = (v.loop ? '⟳ ' : '-') + fmt(rem, true);
     p.bar.style.transform = `scaleX(${v.end > v.start ? clamp((pos - v.start) / (v.end - v.start), 0, 1) : 0})`;
-    p.el.classList.toggle('ending', !v.loop && rem < 10);
+    p.el.classList.toggle('ending', !v.loop && rem < (state.endWarn != null ? state.endWarn : 10));
     if (p.el.classList.contains('cued') && v.ctx.currentTime >= v.startTime) p.el.classList.remove('cued');
   }
 }
@@ -1907,7 +1907,7 @@ async function importFile(file) {
     state = normalize(data.state);
     master.gain.value = dbToGain(state.masterDb);
     cueMaster.gain.value = dbToGain(state.cueDb);
-    syncMaster(); applyOutput(true); applyPanels(); applyOnairH();
+    syncMaster(); applyOutput(true); applyPanels(); applyOnairH(); applyTheme();
     save(); render(); fillEditor(); updateStatus(); menuDlg.close();
     toast('Sauvegarde importée');
     preload();
@@ -1921,6 +1921,9 @@ function bindMenu() {
   $('#menuBtn').addEventListener('click', () => {
     $('#fadeAll').value = state.fadeAll;
     $('#xfade').value = state.xfade || 0;
+    $('#endWarn').value = state.endWarn != null ? state.endWarn : 10;
+    $('#themeName').value = '';
+    fillThemeUI();
     $('#cueVol').value = state.cueDb;
     $('#cueVolOut').textContent = fmtDb(state.cueDb);
     fillOutputs(); storageHint();
@@ -2157,6 +2160,111 @@ async function preload() {
   }
 }
 
+// ---------- Thèmes ----------
+const THEME_KEYS = [
+  ['bg', 'Fond'], ['panel', 'Panneaux'], ['panel2', 'Boutons'], ['line', 'Bordures'],
+  ['ink', 'Texte'], ['mute', 'Texte secondaire'], ['field', 'Champs de saisie'], ['well', 'Écrans (En cours, ondes)'],
+  ['tile-base', 'Fond des cartouches'], ['pill-base', 'Fond des pastilles'], ['accent', 'Accent'],
+  ['green', 'Décompte'], ['red', 'Décompte (fin)'], ['amber', 'Fondu'],
+];
+const THEMES = {
+  studio:    { name: 'Studio (par défaut)', scheme: 'dark', mix: 30, v: { bg: '#121316', panel: '#1b1d22', panel2: '#24272e', line: '#2f333b', ink: '#eceef2', mute: '#9aa0ab', field: '#0f1013', well: '#0b0c0e', 'tile-base': '#17181c', 'pill-base': '#101114', accent: '#3e8bff', green: '#46d17a', red: '#e5484d', amber: '#f5a524' } },
+  nuit:      { name: 'Nuit noire', scheme: 'dark', mix: 28, v: { bg: '#000000', panel: '#0b0b0d', panel2: '#17171a', line: '#26262b', ink: '#f5f5f7', mute: '#8d8d96', field: '#0b0b0d', well: '#000000', 'tile-base': '#0a0a0b', 'pill-base': '#050506', accent: '#5b8cff', green: '#3ee07a', red: '#ff4d4f', amber: '#ffb020' } },
+  ardoise:   { name: 'Ardoise bleue', scheme: 'dark', mix: 34, v: { bg: '#1a2230', panel: '#212b3b', panel2: '#2a3648', line: '#36445a', ink: '#e8eef7', mute: '#9fb0c6', field: '#151c28', well: '#111824', 'tile-base': '#1a2230', 'pill-base': '#141b27', accent: '#4fa3ff', green: '#5ee6a0', red: '#ff6b6b', amber: '#ffc552' } },
+  console:   { name: 'Console vintage', scheme: 'dark', mix: 32, v: { bg: '#14120e', panel: '#1d1a14', panel2: '#28241b', line: '#3a3426', ink: '#f3ead6', mute: '#b3a68a', field: '#100e0a', well: '#0d0b08', 'tile-base': '#1a1712', 'pill-base': '#120f0b', accent: '#e0a43a', green: '#9be15d', red: '#ff5a3c', amber: '#ffbf47' } },
+  contraste: { name: 'Contraste élevé', scheme: 'dark', mix: 48, v: { bg: '#000000', panel: '#000000', panel2: '#141414', line: '#8a8a8a', ink: '#ffffff', mute: '#dcdcdc', field: '#000000', well: '#000000', 'tile-base': '#000000', 'pill-base': '#000000', accent: '#00a2ff', green: '#00ff6a', red: '#ff3b3b', amber: '#ffd000' } },
+  clair:     { name: 'Clair (jour)', scheme: 'light', mix: 72, v: { bg: '#e9ecf0', panel: '#ffffff', panel2: '#f1f3f6', line: '#d2d7de', ink: '#15181d', mute: '#5b6470', field: '#ffffff', well: '#1b1e24', 'tile-base': '#2a2d33', 'pill-base': '#101114', accent: '#1f6feb', green: '#46d17a', red: '#ff5a5f', amber: '#f5a524' } },
+};
+function currentThemeVars() {
+  const t = state.theme || {};
+  if (t.vars) return t.vars;
+  const custom = (state.themes || []).find(x => x.id === t.base);
+  if (custom) return custom.vars;
+  const p = THEMES[t.base] || THEMES.studio;
+  return Object.assign({ scheme: p.scheme, mix: p.mix }, p.v);
+}
+function applyTheme() {
+  const v = currentThemeVars();
+  const root = document.documentElement.style;
+  for (const [k] of THEME_KEYS) if (v[k]) root.setProperty('--' + k, v[k]);
+  root.setProperty('--tile-mix', (v.mix || 30) + '%');
+  root.setProperty('--scheme', v.scheme || 'dark');
+  const m = document.querySelector('meta[name=theme-color]');
+  if (m) m.content = v.panel || '#121316';
+  try { redrawTileWaves(); } catch (e) { /* pas encore prêt */ }
+}
+const themePreview = v => ['bg', 'panel', 'accent', 'green', 'red'].map(k => `<i style="background:${esc(v[k] || '#000')}"></i>`).join('');
+function fillThemeUI() {
+  const sel = $('#themeSel');
+  const t = state.theme || {};
+  const opts = Object.entries(THEMES).map(([id, p]) => `<option value="${id}">${esc(p.name)}</option>`);
+  if ((state.themes || []).length) {
+    opts.push('<optgroup label="Mes thèmes">' + state.themes.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('') + '</optgroup>');
+  }
+  if (t.vars) opts.unshift('<option value="__custom">Personnalisé (non enregistré)</option>');
+  sel.innerHTML = opts.join('');
+  sel.value = t.vars ? '__custom' : t.base;
+  const v = currentThemeVars();
+  $('#themePrev').innerHTML = themePreview(v);
+  $('#themeVars').innerHTML = THEME_KEYS.map(([k, l]) =>
+    `<label><input type="color" data-k="${k}" value="${esc(v[k] || '#000000')}">${esc(l)}</label>`).join('');
+  $('#tileMix').value = v.mix || 30;
+  $('#tileMixOut').textContent = (v.mix || 30) + ' %';
+  const saved = !t.vars && (state.themes || []).find(x => x.id === t.base);
+  $('#themeDel').hidden = !saved;
+  if (!$('#themeName').value && saved) $('#themeName').value = saved.name;
+  $('#themeHint').textContent = t.vars
+    ? 'Thème modifié : donnez-lui un nom et enregistrez-le pour le retrouver dans la liste.'
+    : saved ? 'Thème enregistré. Modifiez une couleur puis réenregistrez sous le même nom pour le mettre à jour.'
+      : 'Choisissez un thème proposé, ou modifiez les couleurs pour créer le vôtre.';
+}
+function editThemeVar(k, val) {
+  const v = Object.assign({}, currentThemeVars());
+  v[k] = val;
+  state.theme = { base: (state.theme || {}).base || 'studio', vars: v };
+  applyTheme(); save();
+}
+function bindTheme() {
+  $('#themeSel').addEventListener('change', e => {
+    if (e.target.value === '__custom') return;
+    state.theme = { base: e.target.value, vars: null };
+    $('#themeName').value = '';
+    applyTheme(); fillThemeUI(); save();
+  });
+  $('#themeVars').addEventListener('input', e => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    editThemeVar(k, e.target.value);
+    $('#themePrev').innerHTML = themePreview(currentThemeVars());
+  });
+  $('#themeVars').addEventListener('change', () => fillThemeUI());
+  $('#tileMix').addEventListener('input', e => {
+    editThemeVar('mix', +e.target.value);
+    $('#tileMixOut').textContent = e.target.value + ' %';
+  });
+  $('#tileMix').addEventListener('change', () => fillThemeUI());
+  $('#themeSave').addEventListener('click', () => {
+    const name = $('#themeName').value.trim();
+    if (!name) { toast('Donnez un nom au thème'); $('#themeName').focus(); return; }
+    const vars = Object.assign({}, currentThemeVars());
+    state.themes = state.themes || [];
+    let th = state.themes.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (th) th.vars = vars;
+    else { th = { id: 'u-' + uid(), name, vars }; state.themes.push(th); }
+    state.theme = { base: th.id, vars: null };
+    save(); fillThemeUI();
+    toast(`Thème « ${name} » enregistré`);
+  });
+  armed($('#themeDel'), 'Confirmer', () => {
+    const id = (state.theme || {}).base;
+    state.themes = (state.themes || []).filter(x => x.id !== id);
+    state.theme = { base: 'studio', vars: null };
+    $('#themeName').value = '';
+    applyTheme(); fillThemeUI(); save();
+  });
+  $('#endWarn').addEventListener('input', e => { state.endWarn = clamp(+e.target.value || 0, 0, 120); save(); });
+}
+
 // ---------- Infobulles (rapides, à la place de celles du système) ----------
 function bindTips() {
   if (window.matchMedia && matchMedia('(hover: none)').matches) return;
@@ -2204,7 +2312,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '13';
+const APP_VERSION = '15';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -2229,7 +2337,7 @@ async function init() {
   } catch (e) { console.warn(e); persist = false; }
   if (window.innerWidth < 980) { state.ui.left = false; state.ui.right = false; }
   // Chaque étape est protégée : une erreur n'empêche pas d'afficher la grille
-  const steps = [initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, syncMaster,
+  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, syncMaster,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }
