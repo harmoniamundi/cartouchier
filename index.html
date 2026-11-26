@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121316">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Cartouchier</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="app/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="app/icon.svg">
+<link rel="stylesheet" href="app/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="tb">
+    <button id="leftToggle" class="ibtn" title="Afficher / masquer la liste des sets (panneau de gauche)" aria-label="Liste des sets">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+    <nav id="tabs" class="tabs" aria-label="Sets"></nav>
+  </div>
+
+  <section id="onair" class="onair" aria-label="En cours" title="Glissez une cartouche ici pour la mettre en file d'attente après le dernier son lancé, ou sur une pastille pour l'enchaîner après ce son">
+    <span class="onair-label">En cours</span>
+    <div id="pills" class="pills"></div>
+  </section>
+
+  <div class="tb">
+    <label class="master" title="Volume général de l'antenne (double-clic : 0 dB)">
+      <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+      <input type="range" id="masterVol" min="-40" max="6" step="0.5" value="0" aria-label="Volume général">
+      <output id="masterOut">0 dB</output>
+    </label>
+    <button id="fadeAllBtn" class="ibtn warn" title="Fondu de sortie de tous les sons (Échap) — durée réglable dans les préférences" aria-label="Fondu de tous les sons">
+      <svg viewBox="0 0 24 24"><path class="fill" d="M3 5 21 18v1H3z"/></svg>
+    </button>
+    <button id="stopAllBtn" class="ibtn danger" title="Arrêt immédiat de tous les sons, sans fondu (Maj + Échap)" aria-label="Arrêt immédiat">
+      <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+    </button>
+    <span class="tb-sep"></span>
+    <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
+      <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+    </button>
+    <button id="rightToggle" class="ibtn" title="Afficher / masquer les réglages du son (panneau de droite)" aria-label="Réglages du son">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+    </button>
+    <button id="menuBtn" class="ibtn" title="Préférences : sorties audio, sauvegarde, raccourcis" aria-label="Préférences">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+    </button>
+  </div>
+  <div id="topGrip" class="top-grip" title="Glisser pour agrandir la zone « En cours » (double-clic : grand / petit)" aria-label="Redimensionner la zone En cours"><span></span></div>
+</header>
+
+<div class="workspace">
+  <!-- Panneau gauche : sets -->
+  <aside id="left" class="side left" aria-label="Sets">
+    <div class="side-head">
+      <h2>Sets</h2>
+      <button id="addSet" class="btn small">＋ Nouveau</button>
+      <button class="x side-close" data-close="left" title="Masquer">✕</button>
+    </div>
+    <ul id="setList" class="set-list"></ul>
+    <p class="hint pad">Glissez une cartouche sur un set pour l'y envoyer (⌥ pour la copier).</p>
+    <section class="side-sec">
+      <h3>Set affiché</h3>
+      <label class="row">Nom <input id="setName" type="text" autocomplete="off"></label>
+      <div class="row pair">
+        <label>Colonnes <input id="setCols" type="number" min="1" max="16"></label>
+        <label>Lignes <input id="setRows" type="number" min="1" max="16"></label>
+      </div>
+      <p class="hint" id="setHint"></p>
+      <div class="row">
+        <button type="button" id="setFit" class="btn small" title="Grille la plus compacte qui garde tous les sons">Ajuster au contenu</button>
+        <button type="button" id="setDup" class="btn small">Dupliquer</button>
+        <button type="button" id="setDelete" class="btn small danger">Supprimer le set</button>
+      </div>
+    </section>
+  </aside>
+
+  <main id="grid" class="grid"></main>
+
+  <!-- Panneau droit : réglages du son -->
+  <aside id="right" class="side right" aria-label="Réglages du son">
+    <div class="side-head">
+      <h2>Réglages du son</h2>
+      <button class="x side-close" data-close="right" title="Masquer">✕</button>
+    </div>
+    <div id="edEmpty" class="ed-empty">
+      <p>Sélectionnez une cartouche avec <b>✎</b>, un <b>clic droit</b>, ou en mode <b>Édition</b>.</p>
+      <p class="hint">Les raccourcis clavier restent actifs pendant les réglages.</p>
+    </div>
+    <div id="edBody" class="ed-body" hidden>
+      <section class="side-sec">
+        <label class="row">Nom <input id="edName" type="text" autocomplete="off"></label>
+        <div class="swatches" id="edColors"></div>
+        <div class="row file"><span id="edFile" class="filename"></span><button type="button" id="edReplace" class="btn small">Remplacer…</button></div>
+        <label class="row">Raccourci <input id="edKey" type="text" readonly placeholder="Cliquez puis appuyez sur une touche"></label>
+        <p class="hint" id="edKeyMsg"></p>
+      </section>
+
+      <div class="ed-tabs" role="tablist">
+        <button type="button" data-tab="play" role="tab">Lecture</button>
+        <button type="button" data-tab="edit" role="tab">Édition</button>
+        <button type="button" data-tab="notes" role="tab" id="notesTab">Notes</button>
+      </div>
+
+      <!-- Onglet Lecture -->
+      <div data-pane="play">
+        <section class="side-sec">
+          <label class="row">Volume <input id="edVol" type="range" min="-30" max="10" step="0.5"><output id="edVolOut"></output></label>
+          <div class="row">
+            <button type="button" id="edNorm" class="btn small">Normaliser (−1 dBFS)</button>
+            <span class="hint" id="normInfo"></span>
+            <button type="button" id="edNormReset" class="btn tiny">Retirer</button>
+          </div>
+        </section>
+        <section class="side-sec">
+          <h3>Comportement</h3>
+          <label class="row check"><input type="checkbox" id="edHold"> Mode maintien (hold) : le son joue tant que la touche ou le clic reste enfoncé</label>
+          <div class="field" id="modeRow">
+            <span class="lbl">Nouvel appui pendant la lecture</span>
+            <div class="seg" id="edMode">
+              <button type="button" data-v="toggle" title="Un nouvel appui arrête le son">Arrête</button>
+              <button type="button" data-v="pause" title="Son pausable : un appui met en pause, le suivant reprend où il en était">Pause</button>
+              <button type="button" data-v="retrigger" title="Un nouvel appui relance le son depuis le début">Relance</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="lbl">Arrêt du son</span>
+            <div class="seg" id="edStop">
+              <button type="button" data-v="fade" title="Le son s'éteint en fondu">Fondu</button>
+              <button type="button" data-v="cut" title="Le son s'arrête net">Coupure nette</button>
+            </div>
+          </div>
+          <div id="fadeOpts" class="sub">
+            <label class="row">Durée du fondu <input id="edFadeOut" type="number" min="0" max="30" step="0.1"> s</label>
+            <label class="row check"><input type="checkbox" id="edFadeAtEnd"> Fondu aussi à la fin naturelle du son</label>
+          </div>
+          <label class="row">Fondu d'entrée <input id="edFadeIn" type="number" min="0" max="30" step="0.1"> s</label>
+          <div class="row checks">
+            <label><input type="checkbox" id="edLoop"> Boucle</label>
+            <label><input type="checkbox" id="edSolo"> Solo (coupe les autres)</label>
+          </div>
+        </section>
+        <section class="side-sec">
+          <h3 class="h-check"><label><input type="checkbox" id="cOn"> Compression</label></h3>
+          <div id="compBody">
+            <label class="row">Préréglage
+              <select id="cPreset">
+                <option value="">Personnalisé</option>
+                <option value="light">Légère</option>
+                <option value="voice">Voix</option>
+                <option value="radio">Radio (dense)</option>
+                <option value="strong">Forte</option>
+              </select>
+            </label>
+            <label class="row slider">Seuil <input id="cThr" type="range" min="-60" max="0" step="1"><output id="cThrOut"></output></label>
+            <label class="row slider">Ratio <input id="cRatio" type="range" min="1" max="20" step="0.5"><output id="cRatioOut"></output></label>
+            <label class="row slider">Attaque <input id="cAtt" type="range" min="0" max="200" step="1"><output id="cAttOut"></output></label>
+            <label class="row slider">Relâchement <input id="cRel" type="range" min="10" max="1000" step="10"><output id="cRelOut"></output></label>
+            <label class="row slider">Compensation <input id="cMake" type="range" min="0" max="24" step="0.5"><output id="cMakeOut"></output></label>
+            <div class="row meter-row"><span>Réduction</span><div class="meter"><i id="cMeter"></i></div><output id="cRedOut">—</output></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Onglet Édition -->
+      <div data-pane="edit" hidden>
+        <section class="side-sec">
+          <div class="seg tools" role="group" aria-label="Outil">
+            <button type="button" data-tool="trim" class="on">Début / fin</button>
+            <button type="button" data-tool="select">Sélection</button>
+          </div>
+          <div class="wave"><canvas id="edWave"></canvas></div>
+          <div class="wave-foot">
+            <span id="edViewFrom"></span>
+            <span class="zoom">
+              <button type="button" id="zoomOut" class="btn tiny" title="Dézoomer">−</button>
+              <button type="button" id="zoomAll" class="btn tiny" title="Tout afficher">Tout</button>
+              <button type="button" id="zoomIn" class="btn tiny" title="Zoomer (sur la sélection s'il y en a une)">＋</button>
+            </span>
+            <span id="edViewTo"></span>
+          </div>
+          <p class="hint" id="toolHint"></p>
+          <div class="trim">
+            <span>Début <b id="edStart"></b></span>
+            <span>Durée <b id="edLen"></b></span>
+            <span>Fin <b id="edEnd"></b></span>
+            <button type="button" id="edTrimReset" class="btn tiny">Tout le son</button>
+          </div>
+          <div id="selTools" class="sel-tools">
+            <p class="sel-info" id="selInfo">Aucune sélection</p>
+            <div class="btn-grid">
+              <button type="button" class="btn small" data-op="play">▶ Pré-écouter la sélection</button>
+              <button type="button" class="btn small" data-op="cut" title="Retire la sélection et recolle le reste">✂ Couper</button>
+              <button type="button" class="btn small" data-op="keep" title="Ne garde que la sélection">Garder seulement</button>
+              <button type="button" class="btn small" data-op="silence">Silence</button>
+              <button type="button" class="btn small" data-op="down">Volume −3 dB</button>
+              <button type="button" class="btn small" data-op="up">Volume +3 dB</button>
+              <button type="button" class="btn small" data-op="fadein">Fondu entrant</button>
+              <button type="button" class="btn small" data-op="fadeout">Fondu sortant</button>
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" id="edUndo" class="btn small">↶ Annuler</button>
+            <button type="button" id="edOrig" class="btn small">Revenir à l'original</button>
+            <span class="hint" id="histInfo"></span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Onglet Notes -->
+      <div data-pane="notes" hidden>
+        <section class="side-sec">
+          <textarea id="edNotes" class="notes" rows="12" placeholder="Notes sur ce son : désannonce, durée de l'intro, consignes, crédits…"></textarea>
+          <p class="hint">Les notes s'affichent au survol de la cartouche (≡).</p>
+        </section>
+      </div>
+
+      <footer class="side-foot">
+        <button type="button" id="edDelete" class="btn danger">Supprimer</button>
+        <span class="spacer"></span>
+        <button type="button" id="edPreview" class="btn primary" title="Écoute sur la sortie de pré-écoute (voir Préférences)">▶ Pré-écouter</button>
+      </footer>
+    </div>
+  </aside>
+</div>
+
+<footer class="status">
+  <span id="statusLeft"></span>
+  <span class="hints">Glisser : déplacer (⌥ copier) · sur « En cours » : mettre en file · Échap fondu · ⇧Échap stop · ← → sets · clic droit : régler</span>
+</footer>
+
+<!-- Préférences -->
+<dialog id="menuDlg" class="dlg">
+  <form method="dialog" class="dlg-body">
+    <header><h2>Préférences</h2><button value="close" class="x" title="Fermer">✕</button></header>
+    <label class="row">Durée du fondu général (Échap) <input id="fadeAll" type="number" min="0" max="20" step="0.1"> s</label>
+    <h3>Sorties audio</h3>
+    <div class="outs">
+      <label class="o-lbl" for="outSel">Antenne (cartouchier)</label>
+      <div class="o-sel"><select id="outSel"></select><button type="button" id="outPick" class="btn small" hidden title="Ouvrir la fenêtre de choix de la sortie du navigateur">Choisir…</button></div>
+      <label class="o-lbl" for="cueSel">Pré-écoute (réglages et édition)</label>
+      <div class="o-sel"><select id="cueSel"></select><button type="button" id="cuePick" class="btn small" hidden title="Ouvrir la fenêtre de choix de la sortie du navigateur">Choisir…</button></div>
+      <label class="o-lbl" for="cueVol">Volume de pré-écoute</label>
+      <div class="o-vol"><input id="cueVol" type="range" min="-40" max="6" step="0.5"><output id="cueVolOut"></output></div>
+    </div>
+    <div class="row" id="permRow"><button type="button" id="outPerm" class="btn small">Afficher les noms des cartes son</button></div>
+    <p class="hint" id="outHint"></p>
+    <h3>Sauvegarde</h3>
+    <div class="row">
+      <button type="button" id="exportBtn" class="btn">Exporter tout</button>
+      <button type="button" id="importBtn" class="btn">Importer…</button>
+    </div>
+    <p class="hint">La sauvegarde (.json) contient tous les sets, les sons et les notes. L'import remplace le contenu actuel.</p>
+    <h3>Raccourcis et gestes</h3>
+    <ul class="keys">
+      <li><kbd>A</kbd> <kbd>Z</kbd> <kbd>E</kbd> … lancent les sons, dans l'ordre du clavier AZERTY</li>
+      <li><kbd>Échap</kbd> fondu de tous les sons · <kbd>⇧</kbd> + <kbd>Échap</kbd> arrêt immédiat</li>
+      <li><kbd>←</kbd> <kbd>→</kbd> set précédent / suivant</li>
+      <li>Glisser une cartouche : la déplacer · avec <kbd>⌥</kbd> : la copier · sur un set : l'y envoyer</li>
+      <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
+      <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
+      <li>Clic droit ou ✎ : régler · mode Édition : un clic ouvre les réglages</li>
+    </ul>
+    <p class="hint" id="storageHint"></p>
+  </form>
+</dialog>
+
+<input type="file" id="filePick" accept="audio/*,.mp3,.wav,.aif,.aiff,.m4a,.aac,.ogg,.flac" multiple hidden>
+<input type="file" id="importPick" accept=".json,application/json" hidden>
+<div id="toast" class="toast" role="status"></div>
+
+<script src="app/app.js"></script>
+</body>
+</html>
