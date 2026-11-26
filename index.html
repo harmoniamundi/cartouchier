@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="11">
-<link rel="stylesheet" href="app/style.css?v=11">
+<meta name="app-version" content="12">
+<link rel="stylesheet" href="app/style.css?v=12">
 </head>
 <body>
 <header class="top">
@@ -43,11 +43,11 @@
     <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
       <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
     </button>
+    <button id="menuBtn" class="ibtn" title="Préférences : sorties audio, fondus, sauvegarde, raccourcis" aria-label="Préférences">
+      <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
     <button id="rightToggle" class="ibtn" title="Afficher / masquer les réglages du son (panneau de droite)" aria-label="Réglages du son">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
-    </button>
-    <button id="menuBtn" class="ibtn" title="Préférences : sorties audio, sauvegarde, raccourcis" aria-label="Préférences">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
     </button>
   </div>
   <div id="topGrip" class="top-grip" title="Glisser pour agrandir la zone « En cours » (double-clic : grand / petit)" aria-label="Redimensionner la zone En cours"><span></span></div>
@@ -130,26 +130,34 @@
           </div>
         </section>
         <section class="side-sec">
-          <h3>Comportement</h3>
-          <div class="icon-group" role="group" aria-label="Comportement">
-            <button type="button" class="tgl" id="tgHold" aria-label="Maintien" title="Maintien (hold) : le son joue tant que la touche ou le clic reste enfoncé, et s'arrête au relâchement.">
-              <svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 18h14"/><path d="M7 21h10"/></svg>
-            </button>
-            <button type="button" class="tgl" id="tgSolo" aria-label="Solo" title="Solo : lancer ce son coupe les autres sons en cours.">
-              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="fill" cx="12" cy="12" r="3"/></svg>
-            </button>
-            <button type="button" class="tgl" id="tgLoop" aria-label="Boucle" title="Boucle : le son repart au point de début jusqu'à ce qu'on l'arrête.">
-              <svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 12V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 12v3a3 3 0 0 1-3 3H4"/></svg>
-            </button>
-            <button type="button" class="tgl" id="tgPause" aria-label="Pausable" title="Pausable : un nouvel appui pendant la lecture met le son en pause ; l'appui suivant le reprend là où il en était. Désactivé : un nouvel appui arrête le son.">
-              <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="5" width="4" height="14" rx="1"/><rect class="fill" x="14" y="5" width="4" height="14" rx="1"/></svg>
-            </button>
-          </div>
-          <div class="field">
-            <span class="lbl">Arrêt du son</span>
-            <div class="seg" id="edStop">
-              <button type="button" data-v="fade" title="Le son s'éteint en fondu">Fondu</button>
-              <button type="button" data-v="cut" title="Le son s'arrête net">Coupure nette</button>
+          <div class="groups">
+            <div class="grp">
+              <span class="grp-lbl">Comportement</span>
+              <div class="icon-group" role="group" aria-label="Comportement">
+                <button type="button" class="tgl" id="tgHold" aria-label="Hold" title="Maintien (hold) : le son joue tant que la touche ou le clic reste enfoncé, et s'arrête au relâchement.">
+                  <svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 18h14"/><path d="M7 21h10"/></svg><span>Hold</span>
+                </button>
+                <button type="button" class="tgl" id="tgSolo" aria-label="Solo" title="Solo : lancer ce son coupe les autres sons en cours.">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="fill" cx="12" cy="12" r="3"/></svg><span>Solo</span>
+                </button>
+                <button type="button" class="tgl" id="tgLoop" aria-label="Boucle" title="Boucle : le son repart au point de début jusqu'à ce qu'on l'arrête.">
+                  <svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 12V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 12v3a3 3 0 0 1-3 3H4"/></svg><span>Boucle</span>
+                </button>
+                <button type="button" class="tgl" id="tgPause" aria-label="Pausable" title="Pausable : un nouvel appui pendant la lecture met le son en pause ; l'appui suivant le reprend là où il en était. Désactivé : un nouvel appui arrête le son.">
+                  <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="5" width="4" height="14" rx="1"/><rect class="fill" x="14" y="5" width="4" height="14" rx="1"/></svg><span>Pausable</span>
+                </button>
+              </div>
+            </div>
+            <div class="grp">
+              <span class="grp-lbl">Arrêt</span>
+              <div class="icon-group" id="edStop" role="group" aria-label="Arrêt du son">
+                <button type="button" class="tgl" data-v="fade" title="Arrêt en fondu : le son s'éteint progressivement (durée réglable ci-dessous).">
+                  <svg viewBox="0 0 24 24"><path d="M3 6 21 18"/><path d="M3 18h18"/></svg><span>Fondu</span>
+                </button>
+                <button type="button" class="tgl" data-v="cut" title="Coupure nette : le son s'arrête instantanément.">
+                  <svg viewBox="0 0 24 24"><path d="M3 6h10v12h8"/></svg><span>Coupure</span>
+                </button>
+              </div>
             </div>
           </div>
           <div id="fadeOpts" class="sub">
@@ -251,7 +259,10 @@
 <dialog id="menuDlg" class="dlg">
   <form method="dialog" class="dlg-body">
     <header><h2>Préférences</h2><button value="close" class="x" title="Fermer">✕</button></header>
-    <label class="row">Durée du fondu général (Échap) <input id="fadeAll" type="number" min="0" max="20" step="0.1"> s</label>
+    <h3>Fondus</h3>
+    <label class="row">Fondu général (Échap et bouton fondu) <input id="fadeAll" type="number" min="0" max="20" step="0.1"> s</label>
+    <label class="row">Fondu enchaîné de la file d'attente <input id="xfade" type="number" min="0" max="20" step="0.1"> s</label>
+    <p class="hint">0 s : les sons de la file s'enchaînent sans blanc et sans chevauchement. Au-delà, ils se croisent en fondu (⤫ dans la zone En cours).</p>
     <h3>Sorties audio</h3>
     <div class="outs">
       <label class="o-lbl" for="outSel">Antenne (cartouchier)</label>
@@ -287,6 +298,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=11"></script>
+<script src="app/app.js?v=12"></script>
 </body>
 </html>

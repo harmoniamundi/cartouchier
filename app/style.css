@@ -539,23 +539,76 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 #edPreview.air { background: #1f6b3a; border-color: #2f8f52; }
 .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-/* Boutons-icônes de comportement */
+/* Boutons-icônes de comportement et d'arrêt (icône + libellé) */
+.groups { display: flex; flex-wrap: wrap; gap: 14px; }
+.grp { display: flex; flex-direction: column; gap: 6px; }
+.grp-lbl { font-size: 12px; font-weight: 600; color: var(--mute); }
 .icon-group { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; align-self: flex-start; }
 .tgl {
-  width: 48px; height: 42px;
-  display: grid; place-items: center;
+  width: 60px; height: 52px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   border: 0; border-right: 1px solid var(--line);
   background: var(--panel2); color: var(--mute);
   cursor: pointer; padding: 0;
+  font: 600 11px/1 inherit; font-family: inherit;
 }
 .tgl:last-child { border-right: 0; }
-.tgl svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tgl svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tgl svg .fill { fill: currentColor; stroke: none; }
 .tgl:hover { color: var(--ink); }
 .tgl.on { background: var(--accent); color: #fff; }
 .tgl:disabled { opacity: .35; cursor: default; }
 .tgl:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
+/* Sons prêts dans la zone En cours */
+.pill.standby {
+  border-style: dashed; border-color: color-mix(in srgb, var(--c) 80%, #fff);
+  background: color-mix(in srgb, var(--c) 14%, #0b0c0e);
+}
+.pill.standby .pill-time { color: var(--ink); }
+.pill.standby:hover { background: color-mix(in srgb, var(--c) 30%, #0b0c0e); }
+.pill-x {
+  flex: none; width: 26px; height: 26px; align-self: flex-start;
+  border: 0; border-radius: 6px; background: rgba(0,0,0,.3); color: var(--mute); cursor: pointer; padding: 0;
+}
+.pill-x:hover { color: #fff; background: #3b1719; }
+
+/* Infobulles maison (apparition rapide) */
+.tip {
+  position: fixed; z-index: 1000; pointer-events: none;
+  max-width: 320px;
+  padding: 7px 10px; border-radius: 8px;
+  background: #f1f2f4; color: #15171b;
+  font: 500 12.5px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  white-space: pre-line;
+  box-shadow: 0 6px 24px rgba(0,0,0,.45);
+  opacity: 0; transform: translateY(-2px); transition: opacity .1s, transform .1s;
+}
+.tip.show { opacity: 1; transform: none; }
+
+/* ---- Harmonisation des deux panneaux ---- */
+.side { font-size: 13px; }
+.side h2, .side-head h2 { font-size: 15px; font-weight: 700; }
+.side h3, .side-sec h3, .grp-lbl, .field .lbl { font-size: 12px; font-weight: 600; color: var(--mute); margin: 0; }
+.side label.row, .side .row > span:first-child, .side .row.pair label, .side .row.checks label, .side .row.check { font-size: 13px; }
+.side label.row, .side .row.pair label { color: var(--mute); }
+.side .row input[type=text], .side .row select, .side .row input[type=number], .side .notes {
+  font-size: 14px; height: 34px; padding: 5px 10px; border-radius: 8px;
+  background: #0f1013; border: 1px solid var(--line); color: var(--ink);
+}
+.side .notes { height: auto; min-height: 220px; line-height: 1.5; }
+.side .row input[type=number] { width: 68px; }
+.side .row output, .side .trim, .side .ls-foot, .side .wave-foot, .side .sel-info, .side .filename { font-size: 12px; }
+.side .hint { font-size: 12px; line-height: 1.45; }
+.side .btn { font-size: 13px; }
+.side .btn.small { min-height: 32px; }
+.side .seg button { font-size: 13px; }
+.side .set-item { font-size: 13px; }
+.side .h-check label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.side .ed-tabs button { font-size: 13px; }
+@media (pointer: coarse) {
+  .side .row input[type=text], .side .row select, .side .row input[type=number], .side .notes { font-size: 16px; }
+}
 .boot-err {
   position: fixed; left: 50%; top: 90px; transform: translateX(-50%); z-index: 100;
   width: min(640px, calc(100vw - 24px));

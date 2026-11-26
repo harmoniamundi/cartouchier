@@ -97,11 +97,11 @@ function newTile(slot, cols) {
 }
 const MAX_COLS = 16, MAX_ROWS = 16;
 let state = {
-  sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2,
+  sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0,
   outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' },
 };
 function normalize(s) {
-  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, outputId: '', cueOutputId: '' }, s);
+  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, outputId: '', cueOutputId: '' }, s);
   out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' }, s.ui || {});
   out.sets = (s.sets || []).map(set => {
     const ns = Object.assign(newSet(set.name || 'Set'), set);
@@ -438,8 +438,8 @@ function startTile(t, opts = {}) {
   src.connect(n.fade);
   if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
   else src.start(now, offset, end - offset);
-  const fi = t.fadeIn || 0;
-  if (fi > 0 && offset === start) {
+  const fi = opts.fadeIn != null ? opts.fadeIn : (t.fadeIn || 0);
+  if (fi > 0 && (offset === start || opts.fadeIn != null)) {
     n.fade.gain.setValueAtTime(0, now);
     n.fade.gain.linearRampToValueAtTime(1, now + fi);
   } else n.fade.gain.setValueAtTime(1, now);
@@ -521,6 +521,22 @@ function stopAll(fadeSec) {
 }
 
 // ---------- File d'attente ----------
+let standby = [];   // sons préparés dans la zone En cours, lancés au clic
+function launchStandby() {
+  wake();
+  let q = standby.filter(id => tileById(id));
+  standby = [];
+  while (q.length) {
+    const t = tileById(q.shift());
+    if (!t || !t.fileId) continue;
+    if (!buffers.has(t.fileId)) { toast('Son en cours de chargement'); standby = [t.id, ...q]; renderPills(); return; }
+    if (voices.has(t.id)) { voices.get(t.id).queue = []; stopVoice(t.id, 0.01); }
+    paused.delete(t.id);
+    startTile(t, { queue: q });
+    return;
+  }
+  renderPills();
+}
 function lastVoice() {
   let v = null;
   for (const x of voices.values()) if (!v || x.startTime > v.startTime) v = x;
@@ -530,14 +546,20 @@ function enqueue(t, target) {
   wake();
   if (!t || !t.fileId) return;
   if (!buffers.has(t.fileId)) loadBuffer(t.fileId).catch(() => {});
-  const v = target && voices.get(target.tileId) === target ? target : lastVoice();
-  if (!v) { triggerTile(t); return; }
+  const v = target === 'standby' ? null : target && voices.get(target.tileId) === target ? target : lastVoice();
+  if (!v || target === 'standby') {
+    // Rien ne joue : le son est préparé et attend un clic pour partir
+    standby.push(t.id);
+    renderPills();
+    toast(standby.length === 1 ? `« ${tileName(t)} » prêt : cliquez sa pastille pour le lancer` : `« ${tileName(t)} » ajouté à la suite des sons prêts`);
+    return;
+  }
   v.queue.push(t.id);
   renderPills();
   toast(`« ${tileName(t)} » suivra « ${tileName(tileById(v.tileId))} »`);
 }
 // Lance le premier son de la file de `v` (au temps `when` si donné), et lui transmet le reste
-function advanceQueue(v, when) {
+function advanceQueue(v, when, fadeIn) {
   let q = v.queue.slice();
   v.queue = [];
   v.launched = true;
@@ -547,17 +569,31 @@ function advanceQueue(v, when) {
     const other = voices.get(t.id);
     if (other && other !== v) { other.queue = []; stopVoice(t.id, 0.02); }
     paused.delete(t.id);
-    startTile(t, { when, queue: q });
+    startTile(t, { when, queue: q, fadeIn });
     return;
   }
 }
 // Enchaînement sans blanc : on programme le son suivant juste avant la fin
+// Avec un fondu enchaîné, le suivant démarre avant la fin et les deux se croisent
 function tickQueues() {
   const list = [...voices.values()];
+  const now = ctx.currentTime;
   for (const v of list) {
     if (v.loop || v.launched || !v.queue.length) continue;
     const endAt = v.startTime + (v.end - v.offset);
-    if (endAt - ctx.currentTime < 0.15) advanceQueue(v, Math.max(endAt, ctx.currentTime + 0.005));
+    const next = tileById(v.queue[0]);
+    let xf = Math.max(0, +state.xfade || 0);
+    if (xf > 0 && next) xf = Math.min(xf, (v.end - v.offset) / 2, Math.max(0.05, tileLen(next) / 2));
+    const startAt = endAt - xf;
+    if (startAt - now >= 0.15) continue;
+    const when = Math.max(startAt, now + 0.005);
+    if (xf > 0 && endAt - when > 0.02) {
+      const g = v.fade.gain;
+      g.cancelScheduledValues(when);
+      g.setValueAtTime(g.value || 1, when);
+      g.linearRampToValueAtTime(0, endAt);
+      advanceQueue(v, when, endAt - when);
+    } else advanceQueue(v, Math.max(endAt, now + 0.005));
   }
 }
 
@@ -778,14 +814,45 @@ function renderPills() {
         c.type = 'button';
         c.className = 'qchip';
         c.style.setProperty('--c', qt.color);
-        c.title = 'En file d’attente : cliquer pour retirer';
-        c.innerHTML = `<span class="arrow">→</span>${esc(tileName(qt))}`;
+        const xf = +state.xfade > 0;
+        c.title = `En file d’attente${xf ? ` (fondu enchaîné de ${state.xfade} s)` : ' (enchaînement sec)'} : cliquer pour retirer`;
+        c.innerHTML = `<span class="arrow">${xf ? '⤫' : '→'}</span>${esc(tileName(qt))}`;
         c.addEventListener('click', () => { v.queue.splice(qi, 1); renderPills(); });
         chain.appendChild(c);
       });
     }
     box.appendChild(chain);
     pillEls.set(v, { el: b, time: b.querySelector('.pill-time'), bar: b.querySelector('.pill-bar') });
+  }
+  standby = standby.filter(id => tileById(id));
+  if (standby.length) {
+    const chain = document.createElement('div');
+    chain.className = 'chain';
+    const t = tileById(standby[0]);
+    const b = document.createElement('div');
+    b.setAttribute('role', 'button');
+    b.className = 'pill standby';
+    b.style.setProperty('--c', t.color);
+    b.title = `${tileName(t)}\nPrêt : cliquer pour lancer${standby.length > 1 ? ' (les suivants s’enchaîneront)' : ''}.\nGlissez une cartouche ici pour l’ajouter à la suite.`;
+    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time">▶ ${fmt(tileLen(t))}</span></span>` +
+      `<button type="button" class="pill-x" title="Retirer" aria-label="Retirer">✕</button>`;
+    b.addEventListener('click', e => {
+      if (e.target.closest('.pill-x')) { standby.shift(); renderPills(); return; }
+      launchStandby();
+    });
+    chain.appendChild(b);
+    standby.slice(1).forEach((qid, qi) => {
+      const qt = tileById(qid);
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'qchip';
+      c.style.setProperty('--c', qt.color);
+      c.title = 'Prêt à la suite : cliquer pour retirer';
+      c.innerHTML = `<span class="arrow">${+state.xfade > 0 ? '⤫' : '→'}</span>${esc(tileName(qt))}`;
+      c.addEventListener('click', () => { standby.splice(qi + 1, 1); renderPills(); });
+      chain.appendChild(c);
+    });
+    box.appendChild(chain);
   }
 }
 // Durée du fondu de la pastille : celle du son, sinon le fondu général
@@ -961,8 +1028,8 @@ function dropDrag(e) {
   if (!tg) return;
   const from = curSet();
   // Vers la zone « En cours » : mise en file d'attente
-  if (tg.classList.contains('pill')) { enqueue(p.tile, tg._voice); return; }
-  if (tg.id === 'onair') { enqueue(p.tile, null); return; }
+  if (tg.classList.contains('pill')) { enqueue(p.tile, tg.classList.contains('standby') ? 'standby' : tg._voice); return; }
+  if (tg.id === 'onair') { enqueue(p.tile, !voices.size || standby.length && !voices.size ? 'standby' : null); return; }
   if (tg.classList.contains('tile')) {
     const to = +tg.dataset.i;
     if (to === p.slot) return;
@@ -1853,6 +1920,7 @@ function syncMaster() {
 function bindMenu() {
   $('#menuBtn').addEventListener('click', () => {
     $('#fadeAll').value = state.fadeAll;
+    $('#xfade').value = state.xfade || 0;
     $('#cueVol').value = state.cueDb;
     $('#cueVolOut').textContent = fmtDb(state.cueDb);
     fillOutputs(); storageHint();
@@ -1860,6 +1928,7 @@ function bindMenu() {
   });
   menuDlg.addEventListener('click', e => { if (e.target === menuDlg) menuDlg.close(); });
   $('#fadeAll').addEventListener('input', e => { state.fadeAll = clamp(+e.target.value || 0, 0, 20); save(); });
+  $('#xfade').addEventListener('input', e => { state.xfade = clamp(+e.target.value || 0, 0, 20); save(); renderPills(); });
   for (const [id, field, pick] of OUT_FIELDS) {
     $(id).addEventListener('change', e => {
       state[field] = e.target.value;
@@ -2088,8 +2157,48 @@ async function preload() {
   }
 }
 
+// ---------- Infobulles (rapides, à la place de celles du système) ----------
+function bindTips() {
+  if (window.matchMedia && matchMedia('(hover: none)').matches) return;
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('role', 'tooltip');
+  let timer = null, target = null;
+  const hide = () => { clearTimeout(timer); timer = null; target = null; tip.classList.remove('show'); };
+  const show = el => {
+    if (!el.isConnected || !el.dataset.tip) return;
+    (el.closest('dialog') || document.body).appendChild(tip);
+    tip.textContent = el.dataset.tip;
+    tip.classList.add('show');
+    const r = el.getBoundingClientRect(), tr = tip.getBoundingClientRect();
+    let x = r.left + r.width / 2 - tr.width / 2;
+    x = clamp(x, 6, window.innerWidth - tr.width - 6);
+    let y = r.bottom + 8;
+    if (y + tr.height > window.innerHeight - 6) y = r.top - tr.height - 8;
+    tip.style.left = x + 'px';
+    tip.style.top = Math.max(6, y) + 'px';
+  };
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest && e.target.closest('[title], [data-tip]');
+    if (el === target) return;
+    hide();
+    if (!el || document.body.classList.contains('dragging')) return;
+    if (el.hasAttribute('title')) {
+      const v = el.getAttribute('title');
+      el.removeAttribute('title');
+      if (!v) { delete el.dataset.tip; return; }
+      el.dataset.tip = v;
+    }
+    target = el;
+    timer = setTimeout(() => show(el), 220);
+  });
+  document.addEventListener('mouseout', e => { if (target && !target.contains(e.relatedTarget)) hide(); });
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, hide, true);
+  window.addEventListener('blur', hide);
+}
+
 // ---------- Démarrage ----------
-const APP_VERSION = '11';
+const APP_VERSION = '12';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -2114,7 +2223,7 @@ async function init() {
   } catch (e) { console.warn(e); persist = false; }
   if (window.innerWidth < 980) { state.ui.left = false; state.ui.right = false; }
   // Chaque étape est protégée : une erreur n'empêche pas d'afficher la grille
-  const steps = [initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, syncMaster,
+  const steps = [initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, syncMaster,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }
