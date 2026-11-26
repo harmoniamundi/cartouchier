@@ -2088,17 +2088,37 @@ async function preload() {
   }
 }
 
+// ---------- Démarrage ----------
+const APP_VERSION = '11';
+function bootError(msg) {
+  console.error(msg);
+  let b = document.getElementById('bootErr');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'bootErr';
+    b.className = 'boot-err';
+    document.body.appendChild(b);
+  }
+  b.innerHTML = '<b>Le Cartouchier n’a pas pu démarrer complètement.</b> ' + esc(msg) +
+    '<br>Essayez de recharger avec ⌘ + Maj + R. Si le problème reste, redéposez tous les fichiers du zip complet sur GitHub.';
+}
+window.addEventListener('error', e => bootError(`Erreur : ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
 async function init() {
+  const htmlV = (document.querySelector('meta[name=app-version]') || {}).content;
+  if (htmlV !== APP_VERSION) {
+    bootError(`Fichiers de versions différentes (page ${htmlV || 'ancienne'}, script ${APP_VERSION}) : un fichier n’a pas été mis à jour sur GitHub, ou le navigateur a gardé une ancienne copie.`);
+  }
   try {
     const saved = await DB.get('kv', 'state');
     if (saved && saved.sets && saved.sets.length) state = normalize(saved);
   } catch (e) { console.warn(e); persist = false; }
   if (window.innerWidth < 980) { state.ui.left = false; state.ui.right = false; }
-  initAudio();
-  bindUI(); bindEditor(); bindSetPanel(); bindMenu(); bindGrip();
-  syncMaster();
-  applyPanels(); applyOnairH();
-  render(); fillEditor(); renderPills(); updateStatus();
+  // Chaque étape est protégée : une erreur n'empêche pas d'afficher la grille
+  const steps = [initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, syncMaster,
+    applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
+  for (const f of steps) {
+    try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }
+  }
   requestAnimationFrame(frame);
   preload();
   if (!window.__INLINE__ && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
