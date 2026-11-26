@@ -2163,8 +2163,14 @@ function bindTips() {
   const tip = document.createElement('div');
   tip.className = 'tip';
   tip.setAttribute('role', 'tooltip');
-  let timer = null, target = null;
-  const hide = () => { clearTimeout(timer); timer = null; target = null; tip.classList.remove('show'); };
+  let timer = null, target = null, lastHide = 0;
+  // Délai d'apparition : 600 ms ; si une infobulle vient d'être affichée, les suivantes
+  // apparaissent plus vite quand on passe d'un bouton à l'autre (comme celles du système).
+  const DELAY = 600, WARM_DELAY = 150, WARM_WINDOW = 800;
+  const hide = () => {
+    if (tip.classList.contains('show')) lastHide = performance.now();
+    clearTimeout(timer); timer = null; target = null; tip.classList.remove('show');
+  };
   const show = el => {
     if (!el.isConnected || !el.dataset.tip) return;
     (el.closest('dialog') || document.body).appendChild(tip);
@@ -2190,7 +2196,7 @@ function bindTips() {
       el.dataset.tip = v;
     }
     target = el;
-    timer = setTimeout(() => show(el), 220);
+    timer = setTimeout(() => show(el), performance.now() - lastHide < WARM_WINDOW ? WARM_DELAY : DELAY);
   });
   document.addEventListener('mouseout', e => { if (target && !target.contains(e.relatedTarget)) hide(); });
   for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, hide, true);
@@ -2198,7 +2204,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '12';
+const APP_VERSION = '13';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
