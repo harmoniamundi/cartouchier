@@ -9,7 +9,7 @@
 <title>Cartouchier</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="app/icon.svg">
+<link rel="apple-touch-icon" href="app/apple-touch-icon.png">
 <link rel="stylesheet" href="app/style.css">
 </head>
 <body>
@@ -100,7 +100,7 @@
       </section>
 
       <div class="ed-tabs" role="tablist">
-        <button type="button" data-tab="play" role="tab">Lecture</button>
+        <button type="button" data-tab="play" role="tab">Écoute</button>
         <button type="button" data-tab="edit" role="tab">Édition</button>
         <button type="button" data-tab="notes" role="tab" id="notesTab">Notes</button>
       </div>
@@ -108,23 +108,41 @@
       <!-- Onglet Lecture -->
       <div data-pane="play">
         <section class="side-sec">
+          <div class="listen-head">
+            <div class="seg" id="lsTarget" role="group" aria-label="Sortie d'écoute">
+              <button type="button" data-v="cue" title="Écouter sur la sortie de pré-écoute (casque), sans rien envoyer à l'antenne">Pré-écoute</button>
+              <button type="button" data-v="air" title="Lancer à l'antenne, comme un appui sur la cartouche">Antenne</button>
+            </div>
+            <button type="button" id="lsPlay" class="ibtn play" title="Lire depuis le curseur / arrêter" aria-label="Lire ou arrêter">
+              <svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>
+            </button>
+          </div>
+          <div class="wave lswave"><canvas id="lsWave"></canvas></div>
+          <div class="ls-foot"><span id="lsCur"></span><span id="lsRem"></span></div>
+          <p class="hint">Cliquez sur la forme d'onde pour placer le curseur, avant ou pendant la lecture. La forme d'onde montre le niveau après volume et normalisation (en rouge : au-delà de 0 dBFS).</p>
+        </section>
+        <section class="side-sec">
           <label class="row">Volume <input id="edVol" type="range" min="-30" max="10" step="0.5"><output id="edVolOut"></output></label>
           <div class="row">
-            <button type="button" id="edNorm" class="btn small">Normaliser (−1 dBFS)</button>
+            <button type="button" id="edNorm" class="btn small" title="Normaliser : ajuste le gain pour que la crête du son atteigne −1 dBFS, sans modifier le fichier. Cliquer de nouveau pour retirer la normalisation.">Normaliser</button>
             <span class="hint" id="normInfo"></span>
-            <button type="button" id="edNormReset" class="btn tiny">Retirer</button>
           </div>
         </section>
         <section class="side-sec">
           <h3>Comportement</h3>
-          <label class="row check"><input type="checkbox" id="edHold"> Mode maintien (hold) : le son joue tant que la touche ou le clic reste enfoncé</label>
-          <div class="field" id="modeRow">
-            <span class="lbl">Nouvel appui pendant la lecture</span>
-            <div class="seg" id="edMode">
-              <button type="button" data-v="toggle" title="Un nouvel appui arrête le son">Arrête</button>
-              <button type="button" data-v="pause" title="Son pausable : un appui met en pause, le suivant reprend où il en était">Pause</button>
-              <button type="button" data-v="retrigger" title="Un nouvel appui relance le son depuis le début">Relance</button>
-            </div>
+          <div class="icon-group" role="group" aria-label="Comportement">
+            <button type="button" class="tgl" id="tgHold" aria-label="Maintien" title="Maintien (hold) : le son joue tant que la touche ou le clic reste enfoncé, et s'arrête au relâchement.">
+              <svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 18h14"/><path d="M7 21h10"/></svg>
+            </button>
+            <button type="button" class="tgl" id="tgSolo" aria-label="Solo" title="Solo : lancer ce son coupe les autres sons en cours.">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="fill" cx="12" cy="12" r="3"/></svg>
+            </button>
+            <button type="button" class="tgl" id="tgLoop" aria-label="Boucle" title="Boucle : le son repart au point de début jusqu'à ce qu'on l'arrête.">
+              <svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 12V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 12v3a3 3 0 0 1-3 3H4"/></svg>
+            </button>
+            <button type="button" class="tgl" id="tgPause" aria-label="Pausable" title="Pausable : un nouvel appui pendant la lecture met le son en pause ; l'appui suivant le reprend là où il en était. Désactivé : un nouvel appui arrête le son.">
+              <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="5" width="4" height="14" rx="1"/><rect class="fill" x="14" y="5" width="4" height="14" rx="1"/></svg>
+            </button>
           </div>
           <div class="field">
             <span class="lbl">Arrêt du son</span>
@@ -138,10 +156,6 @@
             <label class="row check"><input type="checkbox" id="edFadeAtEnd"> Fondu aussi à la fin naturelle du son</label>
           </div>
           <label class="row">Fondu d'entrée <input id="edFadeIn" type="number" min="0" max="30" step="0.1"> s</label>
-          <div class="row checks">
-            <label><input type="checkbox" id="edLoop"> Boucle</label>
-            <label><input type="checkbox" id="edSolo"> Solo (coupe les autres)</label>
-          </div>
         </section>
         <section class="side-sec">
           <h3 class="h-check"><label><input type="checkbox" id="cOn"> Compression</label></h3>
@@ -221,7 +235,7 @@
       <footer class="side-foot">
         <button type="button" id="edDelete" class="btn danger">Supprimer</button>
         <span class="spacer"></span>
-        <button type="button" id="edPreview" class="btn primary" title="Écoute sur la sortie de pré-écoute (voir Préférences)">▶ Pré-écouter</button>
+        <button type="button" id="edPreview" class="btn primary" title="Lire depuis le curseur, sur la sortie choisie dans l'onglet Écoute">▶ Pré-écouter</button>
       </footer>
     </div>
   </aside>
