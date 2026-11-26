@@ -98,11 +98,11 @@ function newTile(slot, cols) {
 const MAX_COLS = 16, MAX_ROWS = 16;
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2,
-  outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76 },
+  outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' },
 };
 function normalize(s) {
   const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, outputId: '', cueOutputId: '' }, s);
-  out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76 }, s.ui || {});
+  out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' }, s.ui || {});
   out.sets = (s.sets || []).map(set => {
     const ns = Object.assign(newSet(set.name || 'Set'), set);
     ns.tiles = (set.tiles || []).map((t, i) => {
@@ -422,7 +422,10 @@ function startTile(t, opts = {}) {
   const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
   let offset = start;
   let queue = opts.queue || [];
-  if (paused.has(t.id)) {
+  if (opts.offset != null) {
+    offset = clamp(opts.offset, start, end - 0.01);
+    paused.delete(t.id);
+  } else if (paused.has(t.id)) {
     offset = paused.get(t.id);
     paused.delete(t.id);
     if (offset < start || offset >= end - 0.01) offset = start;
@@ -630,7 +633,7 @@ function redrawTileWaves() {
   wfT = setTimeout(() => {
     const s = curSet();
     tileEls.forEach((el, i) => { const t = s.tiles[i]; if (t && el._wf) drawTileWave(el, t); });
-    if (edTile()) drawWave();
+    if (edTile()) { drawWave(); drawLsWave(); }
   }, 60);
 }
 
@@ -1132,7 +1135,7 @@ let view = null;     // { from, to } affichage zoomé
 const edTile = () => (edId ? tileById(edId) : null);
 function openEditor(id) {
   const prev = edId;
-  if (prev !== id) { sel = null; view = null; stopPreview(); }
+  if (prev !== id) { sel = null; view = null; stopPreview(); lsCursor = null; }
   edId = id;
   if (prev) refreshTile(prev);
   refreshTile(id);
@@ -1149,6 +1152,7 @@ function setEdTab(tab) {
   document.querySelectorAll('.ed-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== tab; });
   if (tab === 'edit') requestAnimationFrame(drawWave);
+  if (tab === 'play') requestAnimationFrame(drawLsWave);
   save();
 }
 function fillEditor() {
@@ -1163,12 +1167,9 @@ function fillEditor() {
   $('#edFile').title = t.fileName;
   $('#edVol').value = t.volDb;
   $('#edVolOut').textContent = fmtDb(t.volDb);
-  segSet('#edMode', t.mode);
   segSet('#edStop', t.stopMode);
-  $('#edHold').checked = t.hold;
-  $('#modeRow').classList.toggle('off', t.hold);
-  $('#edLoop').checked = t.loop;
-  $('#edSolo').checked = t.solo;
+  fillToggles();
+  segSet('#lsTarget', state.ui.lsTarget || 'cue');
   if (!keep('edFadeIn')) $('#edFadeIn').value = t.fadeIn;
   if (!keep('edFadeOut')) $('#edFadeOut').value = t.fadeOut;
   $('#fadeOpts').hidden = t.stopMode !== 'fade';
@@ -1183,7 +1184,7 @@ function fillEditor() {
   setTool(tool);
   setEdTab(state.ui.edTab || 'play');
   updateEditInfo();
-  requestAnimationFrame(drawWave);
+  requestAnimationFrame(() => { drawWave(); drawLsWave(); });
 }
 function segSet(id, val) {
   document.querySelectorAll(id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
@@ -1205,8 +1206,103 @@ function keyMsg() {
 }
 function fillNorm() {
   const t = edTile();
-  $('#normInfo').textContent = t.normDb ? `Gain de normalisation : ${fmtDb(t.normDb)}` : '';
-  $('#edNormReset').hidden = !t.normDb;
+  $('#normInfo').textContent = t.normDb ? `${fmtDb(t.normDb)} appliqués` : '';
+  $('#edNorm').classList.toggle('active', !!t.normDb);
+  $('#edNorm').setAttribute('aria-pressed', t.normDb ? 'true' : 'false');
+  drawLsWave(); drawWave();
+}
+function fillToggles() {
+  const t = edTile();
+  const set = (id, on, dis) => {
+    const b = $(id);
+    b.classList.toggle('on', !!on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.disabled = !!dis;
+  };
+  set('#tgHold', t.hold);
+  set('#tgSolo', t.solo);
+  set('#tgLoop', t.loop);
+  set('#tgPause', t.mode === 'pause', t.hold);
+}
+// ---------- Écoute (onglet Écoute) : forme d'onde avec curseur ----------
+let lsCursor = null;   // position du curseur (s), propre à la cartouche réglée
+const lsTarget = () => state.ui.lsTarget || 'cue';
+function lsListening(t) {
+  if (!t) return false;
+  return lsTarget() === 'air' ? voices.has(t.id) : !!(preview && preview.tileId === t.id && !preview.sel);
+}
+function lsVoice(t) {
+  if (!t) return null;
+  if (lsTarget() === 'air') return activeVoice(t.id);
+  return preview && preview.tileId === t.id && !preview.sel ? preview : null;
+}
+function lsPlay(from) {
+  const t = edTile();
+  if (!t || !buffers.has(t.fileId)) return;
+  wake();
+  const start = t.trimStart || 0, end = tileEnd(t);
+  let pos = from != null ? from : (lsCursor != null ? lsCursor : start);
+  if (pos < start || pos >= end - 0.02) pos = start;
+  if (lsTarget() === 'air') {
+    const v = voices.get(t.id);
+    const q = v ? v.queue : undefined;
+    if (v) { v.queue = []; stopVoice(t.id, 0.01); }
+    startTile(t, { offset: pos, queue: q });
+  } else {
+    playPreview(t, pos, end);
+  }
+}
+function lsStop() {
+  const t = edTile();
+  if (!t) return;
+  if (lsTarget() === 'air') stopVoice(t.id, stopFade(t), true);
+  else stopPreview();
+}
+function lsToggle() { if (lsListening(edTile())) lsStop(); else lsPlay(); }
+function drawLsWave() {
+  const cv = $('#lsWave');
+  const t = edTile();
+  if (!t || !cv || !cv.clientWidth) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W) cv.width = W;
+  if (cv.height !== H) cv.height = H;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const buf = buffers.get(t.fileId);
+  if (!buf) return;
+  const dur = buf.duration;
+  const X = s => s / dur * W;
+  const bars = Math.max(20, Math.floor(W / (2 * dpr)));
+  const key = [t.fileId, bars].join('|');
+  if (!drawLsWave.cache || drawLsWave.cache.key !== key) drawLsWave.cache = { key, p: peaksRange(buf, 0, dur, bars) };
+  const p = drawLsWave.cache.p, bw = W / bars;
+  const gain = dbToGain((t.volDb || 0) + (t.normDb || 0));
+  const v = lsVoice(t);
+  const pos = v ? voicePos(v) : null;
+  const xPos = pos != null ? X(pos) : -1;
+  for (let i = 0; i < bars; i++) {
+    const a = p[i] * gain;
+    const h = Math.max(dpr, Math.min(1, a) * (H - 6 * dpr));
+    const x = i * bw;
+    g.fillStyle = a > 1 ? '#e5484d' : x < xPos ? '#fff' : t.color;
+    g.fillRect(x, (H - h) / 2, Math.max(dpr, bw - dpr * 0.5), h);
+  }
+  const xs = X(t.trimStart || 0), xe = X(tileEnd(t));
+  g.fillStyle = 'rgba(0,0,0,.6)';
+  if (xs > 0) g.fillRect(0, 0, xs, H);
+  if (xe < W) g.fillRect(xe, 0, W - xe, H);
+  // curseur (blanc, pointillé) et tête de lecture (vert antenne, jaune pré-écoute)
+  const cur = lsCursor != null ? lsCursor : (t.trimStart || 0);
+  g.fillStyle = '#fff';
+  for (let y = 0; y < H; y += 6 * dpr) g.fillRect(X(cur) - dpr / 2, y, dpr, 3 * dpr);
+  g.beginPath(); g.moveTo(X(cur) - 5 * dpr, 0); g.lineTo(X(cur) + 5 * dpr, 0); g.lineTo(X(cur), 6 * dpr); g.fill();
+  if (pos != null) {
+    g.fillStyle = lsTarget() === 'air' ? '#46d17a' : '#f5b400';
+    g.fillRect(xPos - dpr, 0, 2 * dpr, H);
+  }
+  $('#lsCur').textContent = 'Curseur ' + fmtPrecise(cur);
+  $('#lsRem').textContent = pos != null ? 'Reste ' + fmtPrecise(Math.max(0, (v.end || tileEnd(t)) - pos)) : 'Durée ' + fmtPrecise(tileLen(t));
 }
 function fillComp() {
   const c = edTile().comp;
@@ -1284,9 +1380,11 @@ function drawWave() {
   const key = [t.fileId, from, to, bars].join('|');
   if (edPeaks.key !== key) edPeaks = { key, p: peaksRange(buf, from, to, bars) };
   const p = edPeaks.p, bw = W / bars;
-  g.fillStyle = t.color;
+  const gain = dbToGain((t.volDb || 0) + (t.normDb || 0));
   for (let i = 0; i < bars; i++) {
-    const h = Math.max(dpr, p[i] * (H - 10 * dpr));
+    const a = p[i] * gain;
+    const h = Math.max(dpr, Math.min(1, a) * (H - 10 * dpr));
+    g.fillStyle = a > 1 ? '#e5484d' : t.color;
     g.fillRect(i * bw, (H - h) / 2, Math.max(dpr, bw - dpr * 0.5), h);
   }
   g.fillStyle = 'rgba(255,255,255,.08)';
@@ -1327,7 +1425,13 @@ function editorFrame() {
   const t = edTile();
   if (!t) return;
   const pv = preview && preview.tileId === t.id;
-  $('#edPreview').textContent = pv && !preview.sel ? '■ Arrêter la pré-écoute' : '▶ Pré-écouter';
+  const listening = lsListening(t);
+  const air = lsTarget() === 'air';
+  $('#edPreview').textContent = listening ? (air ? '■ Arrêter (antenne)' : '■ Arrêter la pré-écoute') : (air ? '▶ Antenne' : '▶ Pré-écouter');
+  $('#edPreview').classList.toggle('air', air);
+  $('#lsPlay').classList.toggle('on', listening);
+  $('#lsPlay').innerHTML = listening ? '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>' : '<svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>';
+  if (state.ui.edTab === 'play' && (lsVoice(t) || drawLsWave.dirty)) { drawLsWave(); drawLsWave.dirty = !!lsVoice(t); }
   const selBtn = $('#selTools [data-op=play]');
   if (selBtn) selBtn.textContent = pv && preview.sel ? '■ Arrêter' : '▶ Pré-écouter la sélection';
   if (activeVoice(t.id) || pv) drawWave();
@@ -1366,11 +1470,12 @@ function bindEditor() {
   $('#edVol').addEventListener('input', e => {
     T().volDb = +e.target.value;
     $('#edVolOut').textContent = fmtDb(T().volDb);
-    volChanged(); edChanged();
+    volChanged(); edChanged(); drawLsWave(); drawWave();
   });
   $('#edVol').addEventListener('dblclick', e => { e.target.value = 0; e.target.dispatchEvent(new Event('input')); });
   $('#edNorm').addEventListener('click', () => {
     const t = T(); const buf = buffers.get(t.fileId);
+    if (t.normDb) { t.normDb = 0; fillNorm(); volChanged(); edChanged(); return; }
     if (!buf) return;
     const p = peaksRange(buf, t.trimStart || 0, tileEnd(t), 2000);
     let m = 0; for (const x of p) if (x > m) m = x;
@@ -1378,11 +1483,44 @@ function bindEditor() {
     t.normDb = Math.round((-1 - 20 * Math.log10(m)) * 10) / 10;
     fillNorm(); volChanged(); edChanged();
   });
-  $('#edNormReset').addEventListener('click', () => { T().normDb = 0; fillNorm(); volChanged(); edChanged(); });
-  $('#edMode').addEventListener('click', e => {
+  // Comportement : boutons-icônes
+  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); });
+  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); });
+  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); edChanged(); });
+  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); });
+  // Écoute
+  $('#lsTarget').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    T().mode = b.dataset.v; segSet('#edMode', b.dataset.v); edChanged();
+    const was = lsListening(T());
+    if (was) lsStop();
+    state.ui.lsTarget = b.dataset.v; save();
+    segSet('#lsTarget', b.dataset.v);
+    drawLsWave.dirty = true;
   });
+  $('#lsPlay').addEventListener('click', lsToggle);
+  {
+    const cv = $('#lsWave');
+    let down = false;
+    const timeAt = e => {
+      const t = T(); const r = cv.getBoundingClientRect();
+      const x = clamp((e.clientX - r.left) / r.width, 0, 1) * (t.duration || 0);
+      return clamp(x, t.trimStart || 0, Math.max(t.trimStart || 0, tileEnd(t) - 0.02));
+    };
+    cv.addEventListener('pointerdown', e => {
+      const t = T(); if (!t || !t.duration) return;
+      down = true; cv.setPointerCapture(e.pointerId);
+      lsCursor = timeAt(e); drawLsWave();
+    });
+    cv.addEventListener('pointermove', e => { if (!down) return; lsCursor = timeAt(e); drawLsWave(); });
+    const up = () => {
+      if (!down) return;
+      down = false;
+      if (lsListening(T())) lsPlay(lsCursor);   // pendant la lecture : saut au curseur
+      drawLsWave();
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+  }
   $('#edStop').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const t = T();
@@ -1390,9 +1528,6 @@ function bindEditor() {
     if (t.stopMode === 'fade' && !(t.fadeOut > 0)) t.fadeOut = 1.5;
     fillEditor(); edChanged();
   });
-  $('#edHold').addEventListener('change', e => { T().hold = e.target.checked; $('#modeRow').classList.toggle('off', e.target.checked); edChanged(); });
-  $('#edLoop').addEventListener('change', e => { T().loop = e.target.checked; edChanged(); });
-  $('#edSolo').addEventListener('change', e => { T().solo = e.target.checked; edChanged(); });
   $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; edChanged(); });
   $('#edFadeIn').addEventListener('input', e => { T().fadeIn = clamp(+e.target.value || 0, 0, 30); edChanged(); });
   $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); edChanged(); });
@@ -1421,11 +1556,7 @@ function bindEditor() {
     $('#filePick').click();
   });
   $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); edChanged(); });
-  $('#edPreview').addEventListener('click', () => {
-    const t = T();
-    if (preview && preview.tileId === t.id && !preview.sel) { stopPreview(); return; }
-    playPreview(t, t.trimStart || 0, tileEnd(t));
-  });
+  $('#edPreview').addEventListener('click', lsToggle);
   armed($('#edDelete'), 'Confirmer la suppression', () => {
     const f = findTile(edId);
     if (!f) return;

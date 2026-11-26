@@ -527,3 +527,31 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) {
   .tile, .toast, .meter i { transition: none; }
 }
+
+/* ---- Onglet Écoute ---- */
+.listen-head { display: flex; align-items: center; gap: 10px; }
+.listen-head .seg { flex: 1; }
+.ibtn.play { color: var(--green); }
+.ibtn.play.on { background: var(--green); border-color: var(--green); color: #0b0c0e; }
+.wave.lswave { height: 104px; }
+.wave.lswave canvas { cursor: pointer; }
+.ls-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+#edPreview.air { background: #1f6b3a; border-color: #2f8f52; }
+.btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Boutons-icônes de comportement */
+.icon-group { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; align-self: flex-start; }
+.tgl {
+  width: 48px; height: 42px;
+  display: grid; place-items: center;
+  border: 0; border-right: 1px solid var(--line);
+  background: var(--panel2); color: var(--mute);
+  cursor: pointer; padding: 0;
+}
+.tgl:last-child { border-right: 0; }
+.tgl svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tgl svg .fill { fill: currentColor; stroke: none; }
+.tgl:hover { color: var(--ink); }
+.tgl.on { background: var(--accent); color: #fff; }
+.tgl:disabled { opacity: .35; cursor: default; }
+.tgl:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
