@@ -67,6 +67,15 @@ function fmtPrecise(t) {
 }
 // m:ss.d (écoulé / restant sur les tuiles)
 const fmtT = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + s.toFixed(1).padStart(4, '0'); };
+function complementary(hex) {
+  try {
+    const n = parseInt(String(hex).replace('#', ''), 16);
+    let [h, s, v] = rgbToHsv(n >> 16 & 255, n >> 8 & 255, n & 255);
+    h = (h + 180) % 360;
+    s = Math.max(s, .65); v = Math.max(v, .9);   // toujours vive et lumineuse
+    return rgbToHex(...hsvToRgb(h, s, v));
+  } catch (e) { return '#ffd400'; }
+}
 const fmtDb = db => (db > 0 ? '+' : '') + Number(db).toFixed(1) + ' dB';
 const keyLabel = k => (!k ? '' : k.startsWith('Alt+') ? '⌥' + codeLabel(k.slice(4)) : codeLabel(k));
 let toastT;
@@ -839,6 +848,7 @@ function renderTile(i) {
   const status = !t.fileId || failed.has(t.fileId) ? 'missing' : !buffers.has(t.fileId) ? 'loading' : '';
   el.className = 'tile' + (st ? ' ' + st : '') + (status ? ' ' + status : '') + (t.id === edId ? ' selected' : '') + (picked.has(t.id) ? ' picked' : '');
   el.style.setProperty('--c', t.color);
+  el.style.setProperty('--cc', complementary(t.color));
   const flags = tileFlags(t);
   el.title = t.notes ? t.notes.slice(0, 300) : '';
   el.innerHTML = `<div class="prog"></div><canvas class="wf"></canvas>` +
@@ -896,7 +906,7 @@ function renderPills() {
     const fd = pillFade(t);
     b.title = isFading ? `${tileName(t)} — en fondu`
       : `${tileName(t)}\nClic : coupure nette · ◢ : fondu de ${fd} s\nGlissez une cartouche ici pour l'enchaîner après ce son.`;
-    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time"></span></span>` +
+    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time"></span><span class="pill-flags">${tileFlags(t).map(([f, l]) => `<i title="${esc(l)}">${f}</i>`).join('')}</span></span>` +
       (isFading ? '' : `<button type="button" class="pill-fade" title="Fondu de sortie (${fd} s)" aria-label="Arrêter en fondu"><svg viewBox="0 0 24 24"><path d="M3 5 21 18v1H3z"/></svg></button>`) +
       `<i class="pill-bar"></i>`;
     b._voice = v;
@@ -934,7 +944,7 @@ function renderPills() {
     b.className = 'pill standby';
     b.style.setProperty('--c', t.color);
     b.title = `${tileName(t)}\nPrêt : cliquer pour lancer${standby.length > 1 ? ' (les suivants s’enchaîneront)' : ''}.\nGlissez une cartouche ici pour l’ajouter à la suite.`;
-    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time">▶ ${fmt(tileLen(t))}</span></span>` +
+    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time">▶ ${fmt(tileLen(t))}</span><span class="pill-flags">${tileFlags(t).map(([f, l]) => `<i title="${esc(l)}">${f}</i>`).join('')}</span></span>` +
       `<button type="button" class="pill-x" title="Retirer" aria-label="Retirer">✕</button>`;
     b.addEventListener('click', e => {
       if (e.target.closest('.pill-x')) { standby.shift(); renderPills(); return; }
@@ -3058,7 +3068,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '20';
+const APP_VERSION = '21';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

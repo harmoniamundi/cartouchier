@@ -856,3 +856,21 @@ body.dragging .tile:not(.empty) { transition: border-color .12s; }
 .tile.picked::after { left: auto; right: -7px; top: -7px; transform: none; width: 18px; height: 18px; font-size: 11px; box-shadow: 0 0 0 2px var(--bg); }
 .tile { overflow: visible; }
 .tile .prog { border-radius: 8px; }
+
+/* ---- v21 : mise en valeur ---- */
+/* son en cours : épais trait blanc */
+.tile.playing { border-color: #fff; box-shadow: 0 0 0 3px #fff, 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
+.tile.playing .foot .key { border-color: #fff; }
+/* tuile sélectionnée : encadrement dans la couleur complémentaire de la tuile */
+.tile.selected, .tile.picked { outline: 3px solid var(--cc, #ffd400); outline-offset: 3px; }
+.tile.playing.selected, .tile.playing.picked { outline-offset: 6px; }
+.tile.picked::after { background: var(--cc, #ffd400); color: #111; }
+/* pastilles « En cours » : indications de réglage (boucle, maintien, compression…) */
+.pill-flags { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
+.pill-flags:empty { display: none; }
+.pill-flags i {
+  font-style: normal; font-weight: 700;
+  font-size: clamp(9px, 11cqh, 15px); line-height: 1;
+  padding: 2px 5px; border-radius: 4px;
+  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.25); color: #fff;
+}
