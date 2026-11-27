@@ -236,7 +236,16 @@ const SINK_EL = typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaEleme
 const CAN_SINK = SINK_CTX || SINK_EL;
 const CAN_PICK = !!(navigator.mediaDevices && typeof navigator.mediaDevices.selectAudioOutput === 'function');
 const outs = {};
-const sinkBlocked = new Set();
+const sinkBlocked = new Set();   // carte présente mais pas autorisée
+const sinkMissing = new Set();   // carte débranchée : on la reprendra dès qu'elle revient
+// La carte est-elle absente ? (null : impossible à dire sans l'autorisation du navigateur)
+async function deviceAbsent(id) {
+  try {
+    const d = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'audiooutput');
+    if (!d.some(x => x.label)) return null;
+    return !d.some(x => x.deviceId === id);
+  } catch (e) { return null; }
+}
 let knownOutputs = [];   // dernière liste complète des cartes son
 function routeDirect(o) {
   if (!o.routed) return;
@@ -268,16 +277,25 @@ async function setSink(field, silent) {
       await o.el.setSinkId(id);
       routeElement(o);
     }
+    const wasOff = sinkBlocked.has(field) || sinkMissing.has(field);
     sinkBlocked.delete(field);
+    sinkMissing.delete(field);
+    if (wasOff && id) toast(`Sortie ${o.name} rétablie : ${state[field + 'Label'] || 'carte son'}`);
   } catch (e) {
     console.warn(e);
     if (!SINK_CTX) routeDirect(o);
     if (id) {
-      // Carte non autorisée (nouvelle session, page ouverte en fichier local…) ou débranchée :
-      // on garde le choix, le son part en attendant sur la sortie par défaut.
-      sinkBlocked.add(field);
-      if (!silent) toast(`Sortie ${o.name} indisponible : ${CAN_PICK ? 'cliquez « Choisir… »' : 'cliquez « Afficher les noms des cartes son »'} pour la réautoriser`);
-    }
+      // On garde le choix ; en attendant, le son part sur la sortie par défaut.
+      const absent = SINK_CTX ? await deviceAbsent(id) : null;
+      if (absent) {
+        // carte débranchée : rien à autoriser, elle sera reprise automatiquement au rebranchement
+        sinkMissing.add(field); sinkBlocked.delete(field);
+        if (!silent) toast(`Sortie ${o.name} : « ${state[field + 'Label'] || 'carte son'} » n’est pas branchée, le son sort sur la sortie par défaut`);
+      } else {
+        sinkBlocked.add(field); sinkMissing.delete(field);
+        if (!silent) toast(`Sortie ${o.name} indisponible : ${CAN_PICK ? 'cliquez « Choisir… »' : 'cliquez « Afficher les noms des cartes son »'} pour la réautoriser`);
+      }
+    } else { sinkBlocked.delete(field); sinkMissing.delete(field); }
   }
   updateStatus();
   if (menuDlg.open) fillOutputs();
@@ -875,10 +893,11 @@ function updateStatus() {
   let txt = n ? `${n} son${n > 1 ? 's' : ''} en cours` : 'Prêt';
   if (!persist) txt += ' · stockage indisponible : les sons ne seront pas conservés';
   const blocked = [...sinkBlocked].map(f => outs[f] && outs[f].name).filter(Boolean);
+  for (const f of sinkMissing) if (outs[f]) txt += ` · ${outs[f].name} : « ${state[f + 'Label'] || 'carte son'} » débranchée, sortie par défaut en attendant`;
   if (blocked.length) txt += ` · sortie ${blocked.join(' et ')} à réautoriser (⚙ › ${CAN_PICK ? 'Choisir…' : 'Afficher les noms des cartes son'}) : le son part sur la sortie par défaut`;
   if (picked.size > 1) txt += ` · ${picked.size} cartouches sélectionnées (glissez-en une pour toutes les déplacer)`;
   el.textContent = txt;
-  el.classList.toggle('warn', !persist || blocked.length > 0);
+  el.classList.toggle('warn', !persist || blocked.length > 0 || sinkMissing.size > 0);
 }
 function frame() {
   tickQueues();
@@ -1953,7 +1972,7 @@ async function fillOutputs() {
     s.innerHTML = opts;
     if (state[field] && !seen.has(state[field])) {
       const lbl = state[field + 'Label'] || 'Carte choisie';
-      s.insertAdjacentHTML('beforeend', `<option value="${esc(state[field])}">${esc(lbl)}${sinkBlocked.has(field) ? ' (à réautoriser)' : CAN_PICK ? '' : ' (non branchée)'}</option>`);
+      s.insertAdjacentHTML('beforeend', `<option value="${esc(state[field])}">${esc(lbl)}${sinkBlocked.has(field) ? ' (à réautoriser)' : sinkMissing.has(field) || !CAN_PICK ? ' (débranchée)' : ''}</option>`);
     }
     s.value = state[field] || '';
     $(pick).hidden = !CAN_PICK || !outs[field];
@@ -1961,6 +1980,10 @@ async function fillOutputs() {
   }
   const unnamed = !real.length || real.some(d => !d.label);
   $('#permRow').hidden = CAN_PICK || (!unnamed && !sinkBlocked.size);
+  if (sinkMissing.size && !unnamed) {
+    hint.textContent = 'Une carte choisie est débranchée : le son sort sur la sortie par défaut et repassera sur la carte dès qu’elle sera rebranchée. Pour l’oublier, choisissez une autre sortie dans la liste.';
+    return;
+  }
   if (CAN_PICK && !SINK_CTX) {
     hint.textContent = 'Firefox : cliquez « Choisir… » ; Firefox ouvre sa fenêtre de choix de la sortie. Il faut refaire ce choix à chaque ouverture de l’appli (sinon le son sort sur la sortie par défaut). Avec Firefox, une sortie choisie ajoute une petite latence ; Chrome ou Edge n’en ajoutent pas.';
   } else {
@@ -2090,10 +2113,23 @@ function bindMenu() {
     } finally {
       if (st) st.getTracks().forEach(tr => tr.stop());
     }
-    for (const f of [...sinkBlocked]) await setSink(f, true);
+    for (const f of [...sinkBlocked, ...sinkMissing]) await setSink(f, true);
     fillOutputs();
   });
-  try { navigator.mediaDevices.addEventListener('devicechange', () => { if (menuDlg.open) fillOutputs(); }); } catch (e) { /* rien */ }
+  try {
+    navigator.mediaDevices.addEventListener('devicechange', async () => {
+      for (const f of ['outputId', 'cueOutputId']) {
+        if (!state[f]) continue;
+        if (sinkMissing.has(f) || sinkBlocked.has(f)) await setSink(f, true);   // carte revenue ?
+        else if (SINK_CTX && await deviceAbsent(state[f])) {                    // carte qui vient d'être débranchée
+          sinkMissing.add(f);
+          toast(`« ${state[f + 'Label'] || 'carte son'} » débranchée : le son passe sur la sortie par défaut`);
+        }
+      }
+      updateStatus();
+      if (menuDlg.open) fillOutputs();
+    });
+  } catch (e) { /* rien */ }
   $('#exportBtn').addEventListener('click', exportAll);
   $('#importBtn').addEventListener('click', () => $('#importPick').click());
   $('#importPick').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); });
@@ -2643,7 +2679,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '16';
+const APP_VERSION = '17';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
