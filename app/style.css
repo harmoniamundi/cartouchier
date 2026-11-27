@@ -678,3 +678,181 @@ body.lassoing, body.lassoing * { cursor: crosshair !important; -webkit-user-sele
 .bk-stat.warn { color: #ffd38a; }
 .bk-stat.warn::before { color: var(--amber); }
 .bk-stat:hover { color: var(--ink); text-decoration: underline; }
+
+/* ---- Tuiles façon Farrago ----
+   case vide : contour pointillé + touche au centre ;
+   tuile : bordure colorée, titre en haut à gauche, onde colorée au centre,
+   en bas : écoulé · touche · restant */
+.tile {
+  background: color-mix(in srgb, var(--c) calc(var(--tile-mix) / 2.5), var(--tile-base));
+  border: 2px solid var(--c);
+  padding: 0;
+  justify-content: flex-start; align-items: stretch;
+}
+.tile .wf { left: 6px; right: 6px; width: calc(100% - 12px); top: 30%; bottom: auto; height: 42%; }
+.tile .name {
+  position: absolute; top: 6px; left: 8px; right: 34px; z-index: 1;
+  text-align: left; background: none; padding: 0;
+  font-size: clamp(10px, min(12cqh, 9cqw), 17px);
+  -webkit-line-clamp: 2;
+}
+.tile .flags { top: auto; bottom: 26px; right: 6px; font-size: 11px; }
+.tile .foot {
+  position: absolute; left: 6px; right: 6px; bottom: 5px; z-index: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  font: 600 clamp(9px, min(9cqh, 7.5cqw), 13px)/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums; color: rgba(255,255,255,.8);
+}
+.tile .foot .key {
+  position: static; flex: none;
+  padding: 2px 6px; border-radius: 4px;
+  border: 1px solid rgba(255,255,255,.45); background: rgba(0,0,0,.35); color: #fff;
+  font: inherit; font-weight: 700;
+}
+.tile .t-el, .tile .t-rem { overflow: hidden; white-space: nowrap; }
+.tile.playing .t-rem { color: #fff; font-weight: 800; }
+.tile.paused .t-rem::before { content: "⏸ "; }
+.tile .warn { bottom: auto; top: 50%; left: 8px; }
+/* case vide : contour pointillé et touche au centre */
+.tile.empty { border: 2px dashed var(--line); background: transparent; justify-content: center; align-items: center; }
+.tile.empty .key {
+  position: static; background: none; border: 0; padding: 0;
+  font: 600 clamp(12px, min(22cqh, 16cqw), 30px)/1 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--mute2);
+}
+.tile.empty:hover .key { color: var(--mute); }
+@container (max-height: 62px) {
+  .tile .wf { display: none; }
+  .tile .t-el { display: none; }
+  .tile .flags { display: none; }
+}
+@container (max-width: 100px) { .tile .t-el { display: none; } .tile .foot { justify-content: center; gap: 6px; } }
+
+/* Survol pendant un glisser-déposer */
+.tile.over { border-style: solid; border-width: 3px; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 50%, transparent); }
+.tile.over.empty { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tile.over.empty .key { color: var(--ink); }
+.tile.over-replace { border-color: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 35%, transparent), 0 0 18px color-mix(in srgb, var(--amber) 45%, transparent); }
+.tile.over-replace::before, .tile.over-swap::before {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5;
+  padding: 3px 9px; border-radius: 6px; font: 700 12px/1.2 -apple-system, sans-serif; color: #fff; white-space: nowrap;
+}
+.tile.over-replace::before { content: "Remplacer"; background: var(--amber); color: #1a1200; }
+.tile.over-swap::before { content: "⇄ Échanger"; background: var(--accent); }
+.tile.over-swap { animation: swapNudge .45s ease-in-out infinite alternate; }
+@keyframes swapNudge { from { transform: scale(1); } to { transform: scale(.95) rotate(-1deg); } }
+.set-item.over-copy::after, .tab.over-copy::after { content: "＋"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--green); font-weight: 800; }
+.set-item { position: relative; }
+/* tuile en cours de déplacement : translucide ; sa case d'origine redevient une case vide avec sa touche */
+.drag-ghost { opacity: .62; transform-origin: top left; }
+.drag-ghost.copy::after { content: "＋"; left: auto; right: 6px; bottom: auto; top: 6px; transform: none; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--green); font-size: 15px; font-weight: 800; }
+.tile.drag-src { opacity: 1; background: transparent; border: 2px dashed var(--line); box-shadow: none; outline: none; }
+.tile.drag-src > :not(.foot), .tile.drag-src::after { visibility: hidden; }
+.tile.drag-src .foot { justify-content: center; }
+.tile.drag-src .foot > :not(.key) { visibility: hidden; }
+.tile.drag-src .foot .key { background: none; border: 0; color: var(--mute2); font-size: clamp(12px, 18cqh, 26px); }
+@media (prefers-reduced-motion: reduce) { .tile.over-swap { animation: none; } }
+.tile.drag-src .foot .t-el, .tile.drag-src .foot .t-rem { display: none; }
+.grid.dense .tile { padding: 0; }
+
+/* ---- Grille façon Farrago (v19) ---- */
+:root { --gap: 12px; }
+.grid { gap: var(--gap); align-content: start; }
+.grid.dense { --gap: 10px; }
+.grid.xdense { --gap: 6px; }
+.tile.row-hidden { display: none; }
+/* cases vides : invisibles au repos (cliquer entre les tuiles désélectionne ou trace un cadre),
+   discrètes au survol, visibles avec leur touche pendant un glisser-déposer */
+.tile.empty { border-color: transparent; background: transparent; }
+.tile.empty .key { opacity: 0; transition: opacity .12s; }
+.tile.empty:hover { border-color: color-mix(in srgb, var(--line) 60%, transparent); }
+.tile.empty:hover .key { opacity: .5; }
+body.dragging .tile.empty, body.filedrag .tile.empty { border-color: var(--line); }
+body.dragging .tile.empty .key, body.filedrag .tile.empty .key { opacity: 1; }
+body.dragging .grid, body.filedrag .grid { outline: none; }
+.tile.empty.drop-dest { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tile.empty.drop-dest .key { opacity: 1; color: var(--ink); }
+.tile.empty.over { border-color: var(--accent); }
+.tile.empty.over .key { opacity: 1; }
+/* fantôme : les tuiles déplacées, translucides */
+.drag-ghost { position: fixed; left: 0; top: 0; width: 0; height: 0; opacity: .78; z-index: 50; pointer-events: none; box-shadow: none; transition: none; }
+.drag-ghost > .tile { box-shadow: 0 14px 34px rgba(0,0,0,.5); }
+.drag-ghost.blocked { opacity: .4; filter: grayscale(.6); }
+.drag-ghost[data-count]::before { right: auto; left: calc(var(--gw, 120px) - 14px); top: -10px; }
+.drag-ghost.copy::after { position: absolute; left: 8px; top: 8px; right: auto; z-index: 6; }
+/* tuiles délogées : glissent vers leur place provisoire */
+body.dragging .tile:not(.empty) { transition: border-color .12s; }
+
+/* ---- v20 ---- */
+/* En-tête épinglé du panneau de droite : le son réglé reste visible */
+.side-head { flex-wrap: wrap; }
+.ed-sub {
+  flex-basis: 100%; display: flex; align-items: center; gap: 8px; min-width: 0;
+  font-size: 13px; color: var(--mute); margin-top: -2px;
+}
+.ed-sub[hidden] { display: none; }
+.ed-sub i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.ed-sub b { color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.ed-sub span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.status[hidden] { display: none; }
+
+/* Raccourcis sur les cartouches : style et taille réglables dans le thème */
+:root { --key-ink: #ffffff; --key-bg: #000000; }
+.tile .foot .key {
+  color: var(--key-ink);
+  border-color: color-mix(in srgb, var(--key-ink) 45%, transparent);
+  background: color-mix(in srgb, var(--key-bg) 40%, transparent);
+}
+[data-keystyle=solid] .tile .foot .key { background: var(--key-bg); border-color: var(--key-bg); }
+[data-keystyle=text] .tile .foot .key { background: none; border-color: transparent; padding: 0 2px; }
+[data-keystyle=none] .tile:not(.empty) .foot .key { visibility: hidden; }
+[data-keysize=s] .tile .foot .key { font-size: .85em; padding: 1px 4px; }
+[data-keysize=l] .tile .foot .key { font-size: 1.45em; padding: 3px 8px; }
+[data-keysize=l] .tile.empty .key { font-size: clamp(14px, min(28cqh, 20cqw), 38px); }
+[data-keysize=s] .tile.empty .key { font-size: clamp(10px, min(16cqh, 12cqw), 22px); }
+
+/* Palette : couleurs perso et bouton « + » */
+.sw-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
+.swatch.sw-more { background: var(--panel2); border: 1px dashed var(--mute2); color: var(--mute); font-size: 16px; line-height: 1; display: grid; place-items: center; }
+.swatch.sw-more:hover { color: var(--ink); border-color: var(--ink); }
+
+/* Sélecteur de couleur */
+.cpop {
+  position: fixed; z-index: 200; width: 260px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0,0,0,.55); padding: 12px; display: flex; flex-direction: column; gap: 10px;
+}
+.cpop[hidden] { display: none; }
+.cp-sv { position: relative; height: 150px; border-radius: 8px; overflow: hidden; cursor: crosshair; touch-action: none; }
+.cp-sv canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cp-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; }
+.cp-hue { width: 100%; height: 14px; -webkit-appearance: none; appearance: none; border-radius: 7px;
+  background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.cp-hue::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.4); }
+.cp-hue::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.4); }
+.cp-row { display: flex; align-items: center; gap: 6px; }
+.cp-prev { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); flex: none; }
+.cp-hex { flex: 1; min-width: 0; height: 34px; background: var(--field); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); padding: 0 8px; font: 14px ui-monospace, Menlo, monospace; text-transform: uppercase; }
+.ibtn.sm { width: 34px; height: 34px; }
+.ibtn.sm svg { width: 17px; height: 17px; }
+.cp-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.cp-rgb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.cp-rgb label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--mute); }
+.cp-rgb input { width: 100%; min-width: 0; height: 30px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); padding: 0 6px; font-size: 13px; }
+.cp-recent { display: flex; flex-wrap: wrap; gap: 5px; min-height: 22px; }
+.cp-recent .swatch { width: 22px; height: 22px; }
+.cp-foot { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* Thèmes : réglages par zone */
+.swatch-grid { display: flex; flex-direction: column; gap: 10px; }
+.tg { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; }
+.tg legend { padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.tg label { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 13px; }
+.tg .tg-wide { grid-column: 1 / -1; }
+.tg .tg-wide input[type=range] { flex: 1; accent-color: var(--accent); }
+.tg .tg-wide output { width: 42px; text-align: right; color: var(--ink); font-size: 12px; }
+.tg select { margin-left: auto; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: 13px; }
+.tile.picked::after { left: auto; right: -7px; top: -7px; transform: none; width: 18px; height: 18px; font-size: 11px; box-shadow: 0 0 0 2px var(--bg); }
+.tile { overflow: visible; }
+.tile .prog { border-radius: 8px; }

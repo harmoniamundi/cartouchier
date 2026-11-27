@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="17">
-<link rel="stylesheet" href="app/style.css?v=17">
+<meta name="app-version" content="20">
+<link rel="stylesheet" href="app/style.css?v=20">
 </head>
 <body>
 <header class="top">
@@ -62,7 +62,7 @@
       <button class="x side-close" data-close="left" title="Masquer">✕</button>
     </div>
     <ul id="setList" class="set-list"></ul>
-    <p class="hint pad">Glissez une cartouche sur un set pour l'y envoyer (⌥ pour la copier).</p>
+    <p class="hint pad">Glissez une cartouche sur un set pour l'y copier (⌘ pour l'y déplacer).</p>
     <section class="side-sec">
       <h3>Set affiché</h3>
       <label class="row">Nom <input id="setName" type="text" autocomplete="off"></label>
@@ -73,6 +73,7 @@
       <p class="hint" id="setHint"></p>
       <div class="row">
         <button type="button" id="setFit" class="btn small" title="Grille la plus compacte qui garde tous les sons">Ajuster au contenu</button>
+        <button type="button" id="setKeys" class="btn small" title="Redonne à chaque cartouche le raccourci de sa case : rangée des chiffres, A Z E R…, Q S D F…, W X C V…, puis les mêmes touches avec ⌥ pour les lignes 5 à 8">Réattribuer les raccourcis</button>
         <button type="button" id="setDup" class="btn small">Dupliquer</button>
         <button type="button" id="setDelete" class="btn small danger">Supprimer le set</button>
       </div>
@@ -86,6 +87,7 @@
     <div class="side-head">
       <h2>Réglages du son</h2>
       <button class="x side-close" data-close="right" title="Masquer">✕</button>
+      <div class="ed-sub" id="edSub" hidden></div>
     </div>
     <div id="edEmpty" class="ed-empty">
       <p>Sélectionnez une cartouche avec <b>✎</b>, un <b>clic droit</b>, ou en mode <b>Édition</b>.</p>
@@ -250,10 +252,33 @@
   </aside>
 </div>
 
-<footer class="status">
+<footer class="status" hidden>
   <span class="st-left"><span id="statusLeft"></span><button type="button" id="bkStat" class="bk-stat" hidden></button></span>
-  <span class="hints">Glisser : déplacer (⌥ copier) · sur « En cours » : mettre en file · Échap fondu · ⇧Échap stop · ← → sets · clic droit : régler</span>
 </footer>
+
+<!-- Sélecteur de couleur personnalisée -->
+<div id="cpop" class="cpop" hidden role="dialog" aria-label="Couleur personnalisée">
+  <div class="cp-sv"><canvas id="cpSV"></canvas><i class="cp-dot" id="cpDot"></i></div>
+  <input type="range" id="cpHue" class="cp-hue" min="0" max="360" step="1" aria-label="Teinte">
+  <div class="cp-row">
+    <span class="cp-prev" id="cpPrev"></span>
+    <input id="cpHex" class="cp-hex" maxlength="7" spellcheck="false" aria-label="Code hexadécimal">
+    <button type="button" id="cpEye" class="ibtn sm" title="Pipette : prendre une couleur n'importe où à l'écran" aria-label="Pipette">
+      <svg viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>
+    </button>
+    <button type="button" id="cpSys" class="ibtn sm" title="Ouvrir le sélecteur de couleurs du système (nuanciers, crayons…)" aria-label="Sélecteur du système">
+      <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6z"/></svg>
+    </button>
+    <input type="color" id="cpNative" class="cp-native" tabindex="-1" aria-hidden="true">
+  </div>
+  <div class="cp-rgb">
+    <label>R <input id="cpR" type="number" min="0" max="255"></label>
+    <label>V <input id="cpG" type="number" min="0" max="255"></label>
+    <label>B <input id="cpB" type="number" min="0" max="255"></label>
+  </div>
+  <div class="cp-recent" id="cpRecent"></div>
+  <div class="cp-foot"><button type="button" id="cpCancel" class="btn small">Annuler</button><button type="button" id="cpOk" class="btn small primary">OK</button></div>
+</div>
 
 <!-- Préférences -->
 <dialog id="menuDlg" class="dlg">
@@ -270,7 +295,6 @@
       <span class="theme-prev" id="themePrev"></span>
     </div>
     <div class="swatch-grid" id="themeVars"></div>
-    <label class="row">Intensité des couleurs des cartouches <input id="tileMix" type="range" min="15" max="90" step="1"><output id="tileMixOut"></output></label>
     <div class="save-theme">
       <input id="themeName" type="text" placeholder="Nom du thème à enregistrer" autocomplete="off">
       <button type="button" id="themeSave" class="btn small">Enregistrer</button>
@@ -308,10 +332,10 @@
     <p class="hint">Exporter crée une copie ponctuelle (.json) : sets, sons, notes, thèmes. Importer remplace le contenu actuel.</p>
     <h3>Raccourcis et gestes</h3>
     <ul class="keys">
-      <li><kbd>A</kbd> <kbd>Z</kbd> <kbd>E</kbd> … lancent les sons, dans l'ordre du clavier AZERTY</li>
+      <li>Les 4 premières lignes de la grille : rangées <kbd>1</kbd>…<kbd>0</kbd>, <kbd>A</kbd>…<kbd>P</kbd>, <kbd>Q</kbd>…<kbd>M</kbd>, <kbd>W</kbd>…<kbd>=</kbd> ; lignes 5 à 8 : les mêmes touches avec <kbd>⌥</kbd></li>
       <li><kbd>Échap</kbd> fondu de tous les sons · <kbd>⇧</kbd> + <kbd>Échap</kbd> arrêt immédiat</li>
       <li><kbd>←</kbd> <kbd>→</kbd> set précédent / suivant</li>
-      <li>Glisser une cartouche : la déplacer · avec <kbd>⌥</kbd> : la copier · sur un set : l'y envoyer</li>
+      <li>Glisser une cartouche : la déplacer (échange avec une case pleine) · avec <kbd>⌥</kbd> : la copier · sur un set : l'y copier (avec <kbd>⌘</kbd> : l'y déplacer)</li>
       <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
       <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
       <li>Clic droit ou ✎ : régler · mode Édition : un clic ouvre les réglages</li>
@@ -324,6 +348,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=17"></script>
+<script src="app/app.js?v=20"></script>
 </body>
 </html>
