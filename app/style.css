@@ -646,3 +646,35 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .dlg input[type=number] { width: 70px; }
 /* Les cartouches et pastilles gardent un texte clair, quel que soit le thème */
 .tile:not(.empty), .pill, .qchip { color: #fff; }
+
+/* Barre du haut : les boutons restent en haut quand la zone En cours s'agrandit */
+.top { align-items: flex-start; }
+.tb { align-self: flex-start; min-height: 40px; }
+
+/* Sélection multiple */
+.tile.picked { outline: 3px solid color-mix(in srgb, var(--accent) 75%, #fff); outline-offset: 2px; }
+.tile.picked::after {
+  content: "✓"; position: absolute; left: 50%; top: 5px; transform: translateX(-50%); z-index: 3;
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: #fff; font: 700 12px/1 -apple-system, sans-serif;
+}
+.lasso {
+  position: fixed; z-index: 60; pointer-events: none;
+  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px;
+}
+body.lassoing, body.lassoing * { cursor: crosshair !important; -webkit-user-select: none; user-select: none; }
+.drag-ghost[data-count]::before {
+  content: attr(data-count); position: absolute; right: -8px; top: -8px; z-index: 4;
+  min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; display: grid; place-items: center;
+  background: var(--red); color: #fff; font: 700 13px/1 -apple-system, sans-serif;
+}
+
+/* Sauvegarde permanente */
+.bk-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.bk-box b { color: var(--ink); overflow-wrap: anywhere; }
+.st-left { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.bk-stat { border: 0; background: transparent; color: var(--mute); font-size: 12px; cursor: pointer; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bk-stat::before { content: "● "; color: var(--green); }
+.bk-stat.warn { color: #ffd38a; }
+.bk-stat.warn::before { color: var(--amber); }
+.bk-stat:hover { color: var(--ink); text-decoration: underline; }

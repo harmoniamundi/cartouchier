@@ -129,6 +129,7 @@ function save() {
     if (!persist) return;
     try { await DB.put('kv', 'state', JSON.parse(JSON.stringify(state))); }
     catch (e) { console.warn(e); }
+    scheduleBackup();
   }, 250);
 }
 const curSet = () => state.sets[state.current];
@@ -542,7 +543,7 @@ function lastVoice() {
   for (const x of voices.values()) if (!v || x.startTime > v.startTime) v = x;
   return v;
 }
-function enqueue(t, target) {
+function enqueue(t, target, quiet) {
   wake();
   if (!t || !t.fileId) return;
   if (!buffers.has(t.fileId)) loadBuffer(t.fileId).catch(() => {});
@@ -551,12 +552,12 @@ function enqueue(t, target) {
     // Rien ne joue : le son est préparé et attend un clic pour partir
     standby.push(t.id);
     renderPills();
-    toast(standby.length === 1 ? `« ${tileName(t)} » prêt : cliquez sa pastille pour le lancer` : `« ${tileName(t)} » ajouté à la suite des sons prêts`);
+    if (!quiet) toast(standby.length === 1 ? `« ${tileName(t)} » prêt : cliquez sa pastille pour le lancer` : `« ${tileName(t)} » ajouté à la suite des sons prêts`);
     return;
   }
   v.queue.push(t.id);
   renderPills();
-  toast(`« ${tileName(t)} » suivra « ${tileName(tileById(v.tileId))} »`);
+  if (!quiet) toast(`« ${tileName(t)} » suivra « ${tileName(tileById(v.tileId))} »`);
 }
 // Lance le premier son de la file de `v` (au temps `when` si donné), et lui transmet le reste
 function advanceQueue(v, when, fadeIn) {
@@ -681,6 +682,7 @@ let editing = false;
 function render() { renderTabs(); renderSetList(); fillSetPanel(); renderGrid(); }
 function setIsLive(s) { return s.tiles.some(t => t && voices.has(t.id)); }
 function goSet(i) {
+  picked.clear(); pickAnchor = null;
   state.current = (i + state.sets.length) % state.sets.length;
   save(); render();
 }
@@ -741,7 +743,7 @@ function renderTile(i) {
   }
   const st = voices.has(t.id) ? 'playing' : activeVoice(t.id) ? 'fading' : paused.has(t.id) ? 'paused' : '';
   const status = !t.fileId || failed.has(t.fileId) ? 'missing' : !buffers.has(t.fileId) ? 'loading' : '';
-  el.className = 'tile' + (st ? ' ' + st : '') + (status ? ' ' + status : '') + (t.id === edId ? ' selected' : '');
+  el.className = 'tile' + (st ? ' ' + st : '') + (status ? ' ' + status : '') + (t.id === edId ? ' selected' : '') + (picked.has(t.id) ? ' picked' : '');
   el.style.setProperty('--c', t.color);
   const flags = tileFlags(t);
   el.title = t.notes ? t.notes.slice(0, 300) : '';
@@ -874,6 +876,7 @@ function updateStatus() {
   if (!persist) txt += ' · stockage indisponible : les sons ne seront pas conservés';
   const blocked = [...sinkBlocked].map(f => outs[f] && outs[f].name).filter(Boolean);
   if (blocked.length) txt += ` · sortie ${blocked.join(' et ')} à réautoriser (⚙ › ${CAN_PICK ? 'Choisir…' : 'Afficher les noms des cartes son'}) : le son part sur la sortie par défaut`;
+  if (picked.size > 1) txt += ` · ${picked.size} cartouches sélectionnées (glissez-en une pour toutes les déplacer)`;
   el.textContent = txt;
   el.classList.toggle('warn', !persist || blocked.length > 0);
 }
@@ -975,6 +978,84 @@ async function assignFile(s, slot, file) {
   return t;
 }
 
+// ---------- Sélection multiple ----------
+// ⌘ / Ctrl + clic : ajouter / retirer · Maj + clic : plage · tracer un cadre depuis une case vide ·
+// ⌘ + A : tout sélectionner · clic dans le vide : tout désélectionner
+let picked = new Set();   // ids des cartouches sélectionnées (set affiché)
+let pickAnchor = null;    // case de départ pour Maj + clic
+let lasso = null;
+function refreshPicked() {
+  const s = curSet();
+  tileEls.forEach((el, i) => { const t = s.tiles[i]; el.classList.toggle('picked', !!(t && picked.has(t.id))); });
+  updateStatus();
+}
+function setPicked(ids) { picked = new Set(ids); refreshPicked(); }
+function pickedSlots() {
+  const s = curSet(), n = cellCount(s), out = [];
+  for (let i = 0; i < n; i++) if (s.tiles[i] && picked.has(s.tiles[i].id)) out.push(i);
+  return out;
+}
+function updateLasso(e) {
+  const x1 = Math.min(lasso.x, e.clientX), y1 = Math.min(lasso.y, e.clientY);
+  const x2 = Math.max(lasso.x, e.clientX), y2 = Math.max(lasso.y, e.clientY);
+  Object.assign(lasso.el.style, { left: x1 + 'px', top: y1 + 'px', width: (x2 - x1) + 'px', height: (y2 - y1) + 'px' });
+  const s = curSet();
+  const ids = new Set(lasso.add ? lasso.base : []);
+  tileEls.forEach((el, i) => {
+    const t = s.tiles[i];
+    if (!t) return;
+    const r = el.getBoundingClientRect();
+    if (r.right > x1 && r.left < x2 && r.bottom > y1 && r.top < y2) ids.add(t.id);
+  });
+  picked = ids;
+  refreshPicked();
+}
+// Déplace (ou copie) un groupe de cartouches en gardant leur disposition
+function moveGroup(slots, anchor, to, copy) {
+  const s = curSet(), cols = s.cols;
+  const dr = Math.floor(to / cols) - Math.floor(anchor / cols), dc = (to % cols) - (anchor % cols);
+  const plan = [];
+  for (const i of slots) {
+    const r = Math.floor(i / cols) + dr, c = (i % cols) + dc;
+    if (r < 0 || c < 0 || c >= cols) { toast('Pas assez de place pour poser la sélection ici'); return; }
+    plan.push([i, r * cols + c]);
+  }
+  const maxJ = Math.max(...plan.map(x => x[1]));
+  while (cellCount(s) <= maxJ && s.rows < MAX_ROWS) s.rows++;
+  if (maxJ >= cellCount(s)) { toast('Pas assez de place pour poser la sélection ici'); return; }
+  const keyAt = i => (s.tiles[i] ? s.tiles[i].key : (KEYS[i] || ''));
+  if (copy) {
+    let done = 0, skipped = 0;
+    const ids = [];
+    for (const [i, j] of plan) {
+      if (s.tiles[j]) { skipped++; continue; }
+      const nt = JSON.parse(JSON.stringify(s.tiles[i]));
+      nt.id = uid(); nt.name = tileName(s.tiles[i]) + ' (copie)'; nt.key = KEYS[j] || '';
+      s.tiles[j] = nt; ids.push(nt.id); done++;
+    }
+    toast(`${done} cartouche(s) copiée(s)` + (skipped ? ` · ${skipped} ignorée(s) : case occupée` : ''));
+    picked = new Set(ids);
+  } else {
+    const src = new Set(plan.map(x => x[0])), dst = new Set(plan.map(x => x[1]));
+    const k0 = {};
+    for (const i of new Set([...src, ...dst])) k0[i] = keyAt(i);
+    const moving = plan.map(([i]) => s.tiles[i]);
+    for (const [i] of plan) s.tiles[i] = null;
+    const displaced = [];
+    for (const [, j] of plan) if (s.tiles[j]) { displaced.push(s.tiles[j]); s.tiles[j] = null; }
+    plan.forEach(([, j], k) => { s.tiles[j] = moving[k]; moving[k].key = k0[j]; });
+    // les cartouches délogées prennent les cases libérées (les raccourcis restent attachés aux cases)
+    const freed = [...src].filter(i => !dst.has(i)).sort((a, b) => a - b);
+    for (const t of displaced) {
+      const i = freed.shift();
+      const slot = i != null ? i : freeSlot(s, 0);
+      t.key = i != null ? k0[i] : (KEYS[slot] || '');
+      s.tiles[slot] = t;
+    }
+  }
+  save(); renderGrid(); fillSetPanel(); renderSetList(); updateStatus();
+}
+
 // ---------- Déplacement des cartouches (clic-glisser) ----------
 let press = null;   // appui en cours sur une cartouche
 let ghost = null;
@@ -990,6 +1071,12 @@ function startDrag() {
   ghost.classList.remove('selected', 'over', 'playing', 'fading', 'paused');
   ghost.style.width = Math.min(r.width, 220) + 'px';
   ghost.style.height = Math.min(r.height, 150) + 'px';
+  // glisser une cartouche sélectionnée emporte toute la sélection
+  press.group = picked.has(press.tile.id) && picked.size > 1 ? pickedSlots() : null;
+  if (press.group) {
+    ghost.dataset.count = press.group.length;
+    press.group.forEach(i => tileEls[i] && tileEls[i].classList.add('drag-src'));
+  }
   document.body.appendChild(ghost);
   press.el.classList.add('drag-src');
   document.body.classList.add('dragging');
@@ -1016,6 +1103,7 @@ function endDrag() {
   if (dropEl) dropEl.classList.remove('over');
   dropEl = null;
   if (press && press.el) press.el.classList.remove('drag-src');
+  grid.querySelectorAll('.drag-src').forEach(x => x.classList.remove('drag-src'));
   document.body.classList.remove('dragging');
   press = null;
   suppressClickUntil = performance.now() + 400;  // évite le clic fantôme (sélecteur de fichiers)
@@ -1027,6 +1115,7 @@ function dropDrag(e) {
   endDrag();
   if (!tg) return;
   const from = curSet();
+  if (p.group) { dropGroup(p, tg, copy); return; }
   // Vers la zone « En cours » : mise en file d'attente
   if (tg.classList.contains('pill')) { enqueue(p.tile, tg.classList.contains('standby') ? 'standby' : tg._voice); return; }
   if (tg.id === 'onair') { enqueue(p.tile, !voices.size || standby.length && !voices.size ? 'standby' : null); return; }
@@ -1044,8 +1133,36 @@ function dropDrag(e) {
   if (slot == null) { toast(`Le set « ${dest.name} » est au maximum`); return; }
   copyTile(from, p.slot, dest, slot, !copy);
 }
+function dropGroup(p, tg, copy) {
+  const from = curSet();
+  const tiles = p.group.map(i => from.tiles[i]).filter(Boolean);
+  if (tg.classList.contains('pill') || tg.id === 'onair') {
+    let target = tg.classList.contains('standby') || (tg.id === 'onair' && !voices.size) ? 'standby' : tg.id === 'onair' ? null : tg._voice;
+    for (const t of tiles) enqueue(t, target, true);
+    toast(`${tiles.length} sons mis en file`);
+    return;
+  }
+  if (tg.classList.contains('tile')) {
+    const to = +tg.dataset.i;
+    if (to === p.slot && !copy) return;
+    moveGroup(p.group, p.slot, to, copy);
+    return;
+  }
+  const dest = state.sets[+tg.dataset.i];
+  if (!dest || (dest === from && !copy)) return;
+  let n = 0;
+  for (const i of p.group) {
+    const slot = freeSlot(dest, 0);
+    if (slot == null) { toast(`Le set « ${dest.name} » est au maximum`); break; }
+    copyTile(from, i, dest, slot, !copy, true);
+    n++;
+  }
+  if (!copy) picked.clear();
+  save(); renderSetList(); renderGrid(); fillSetPanel(); updateStatus();
+  toast(`${n} cartouche(s) ${copy ? 'copiée(s)' : 'déplacée(s)'} vers « ${dest.name} »`);
+}
 // Copie (ou déplace si move=true) une cartouche vers une case
-function copyTile(fromSet, fromSlot, toSet, toSlot, move) {
+function copyTile(fromSet, fromSlot, toSet, toSlot, move, quiet) {
   const t = fromSet.tiles[fromSlot];
   if (!t) return;
   if (!move && toSet.tiles[toSlot]) { toast('Case occupée : déposez la copie sur une case vide'); return; }
@@ -1058,6 +1175,7 @@ function copyTile(fromSet, fromSlot, toSet, toSlot, move) {
   }
   nt.key = KEYS[toSlot] || '';
   toSet.tiles[toSlot] = nt;
+  if (quiet) return;
   save();
   renderSetList();
   if (fromSet === curSet() || toSet === curSet()) { renderGrid(); fillSetPanel(); }
@@ -1878,12 +1996,7 @@ function b64ToAb(b64) {
 async function exportAll() {
   try {
     toast('Préparation de la sauvegarde…');
-    const files = {};
-    for (const id of usedFileIds()) {
-      const rec = await getFile(id);
-      if (rec) files[id] = { name: rec.name, type: rec.type, data: await abToB64(rec.data) };
-    }
-    const blob = new Blob([JSON.stringify({ app: 'cartouchier', version: 3, state, files })], { type: 'application/json' });
+    const blob = await buildBackupBlob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `cartouchier-${new Date().toISOString().slice(0, 10)}.json`;
@@ -1891,13 +2004,13 @@ async function exportAll() {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   } catch (e) { console.warn(e); toast('Export impossible'); }
 }
-async function importFile(file) {
+async function importFile(file, quiet) {
   try {
     const data = JSON.parse(await file.text());
     if (!data || data.app !== 'cartouchier' || !data.state) throw new Error('format');
     stopAll(0); stopPreview();
     edId = null; sel = null; view = null;
-    buffers.clear(); failed.clear(); memFiles.clear();
+    buffers.clear(); failed.clear(); memFiles.clear(); b64Cache.clear(); picked.clear();
     if (persist) { try { await DB.clear('files'); } catch (e) { persist = false; } }
     for (const [id, f] of Object.entries(data.files || {})) {
       const rec = { name: f.name, type: f.type, data: b64ToAb(f.data) };
@@ -1909,9 +2022,10 @@ async function importFile(file) {
     cueMaster.gain.value = dbToGain(state.cueDb);
     syncMaster(); applyOutput(true); applyPanels(); applyOnairH(); applyTheme();
     save(); render(); fillEditor(); updateStatus(); menuDlg.close();
-    toast('Sauvegarde importée');
+    toast('Sauvegarde chargée');
     preload();
-  } catch (e) { console.warn(e); toast('Fichier de sauvegarde invalide'); }
+    return true;
+  } catch (e) { console.warn(e); toast('Fichier de sauvegarde invalide'); return false; }
 }
 function syncMaster() {
   $('#masterVol').value = state.masterDb;
@@ -1924,6 +2038,7 @@ function bindMenu() {
     $('#endWarn').value = state.endWarn != null ? state.endWarn : 10;
     $('#themeName').value = '';
     fillThemeUI();
+    bkUI();
     $('#cueVol').value = state.cueDb;
     $('#cueVolOut').textContent = fmtDb(state.cueDb);
     fillOutputs(); storageHint();
@@ -1996,17 +2111,51 @@ function bindUI() {
   // Mode maintien : le son part dès l'appui et s'arrête au relâchement.
   grid.addEventListener('pointerdown', e => {
     wake();
+    if (e.button !== 0 || e.target.closest('.gear')) return;
     const el = e.target.closest('.tile');
-    if (!el || e.button !== 0 || e.target.closest('.gear')) return;
-    const t = curSet().tiles[+el.dataset.i];
-    if (!t) return;
+    const t = el ? curSet().tiles[+el.dataset.i] : null;
+    const multi = e.metaKey || e.ctrlKey;
+    if (!t) {
+      // case vide ou espace entre les cases : départ d'un cadre de sélection
+      lasso = { id: e.pointerId, x: e.clientX, y: e.clientY, add: multi || e.shiftKey, base: new Set(picked), active: false, onTile: !!el };
+      return;
+    }
     e.preventDefault();
     if (document.activeElement && isTyping(document.activeElement)) document.activeElement.blur();
+    const i = +el.dataset.i;
+    if (multi) {          // ⌘ / Ctrl + clic : ajoute ou retire
+      if (picked.has(t.id)) picked.delete(t.id); else picked.add(t.id);
+      pickAnchor = i; refreshPicked();
+      suppressClickUntil = performance.now() + 400;
+      return;
+    }
+    if (e.shiftKey) {     // Maj + clic : plage depuis la dernière case cliquée
+      const a = pickAnchor != null ? pickAnchor : i;
+      const s = curSet();
+      for (let k = Math.min(a, i); k <= Math.max(a, i); k++) if (s.tiles[k]) picked.add(s.tiles[k].id);
+      refreshPicked();
+      suppressClickUntil = performance.now() + 400;
+      return;
+    }
+    if (picked.size && !picked.has(t.id)) setPicked([]);
+    pickAnchor = i;
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, slot: +el.dataset.i, tile: t, el, drag: false, holdStarted: false };
     try { el.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
     if (t.hold && !editing) { triggerTile(t); press.holdStarted = true; }
   });
   window.addEventListener('pointermove', e => {
+    if (lasso && e.pointerId === lasso.id) {
+      if (!lasso.active) {
+        if (Math.hypot(e.clientX - lasso.x, e.clientY - lasso.y) < 6) return;
+        lasso.active = true;
+        lasso.el = document.createElement('div');
+        lasso.el.className = 'lasso';
+        document.body.appendChild(lasso.el);
+        document.body.classList.add('lassoing');
+      }
+      updateLasso(e);
+      return;
+    }
     if (!press || e.pointerId !== press.id) return;
     if (!press.drag) {
       if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 7) return;
@@ -2015,6 +2164,16 @@ function bindUI() {
     moveDrag(e);
   });
   window.addEventListener('pointerup', e => {
+    if (lasso && e.pointerId === lasso.id) {
+      const l = lasso;
+      lasso = null;
+      if (l.active) {
+        l.el.remove();
+        document.body.classList.remove('lassoing');
+        suppressClickUntil = performance.now() + 400;
+      } else if (!l.onTile && !l.add) setPicked([]);   // clic dans le vide : désélectionne
+      return;
+    }
     if (!press || e.pointerId !== press.id) return;
     const p = press;
     if (p.drag) { dropDrag(e); return; }
@@ -2024,6 +2183,7 @@ function bindUI() {
     else triggerTile(p.tile);
   });
   window.addEventListener('pointercancel', e => {
+    if (lasso && e.pointerId === lasso.id) { if (lasso.el) lasso.el.remove(); document.body.classList.remove('lassoing'); lasso = null; return; }
     if (!press || e.pointerId !== press.id) return;
     if (press.holdStarted) releaseHold(press.tile);
     endDrag();
@@ -2110,6 +2270,11 @@ function bindUI() {
     const tg = e.target;
     if (isTyping(tg)) { if (e.key === 'Escape') tg.blur(); return; }
     if (press && press.drag && e.key === 'Escape') { e.preventDefault(); endDrag(); return; }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'a' || e.key === 'A')) {
+      e.preventDefault();
+      setPicked(curSet().tiles.slice(0, cellCount(curSet())).filter(Boolean).map(t => t.id));
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     wake();
     if (e.key === 'Escape') { e.preventDefault(); stopAll(e.shiftKey ? 0 : state.fadeAll); return; }
@@ -2145,8 +2310,12 @@ function bindUI() {
     heldKeys.clear();
   });
   window.addEventListener('beforeunload', e => {
-    if (voices.size) { e.preventDefault(); e.returnValue = ''; }
+    if (voices.size || (bk.handle && bk.dirty && bk.perm === 'granted')) {
+      if (bk.dirty) writeBackup();
+      e.preventDefault(); e.returnValue = '';
+    }
   });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && bk.dirty) writeBackup(); });
   try { new ResizeObserver(redrawTileWaves).observe(grid); }
   catch (e) { window.addEventListener('resize', redrawTileWaves); }
   // Les enchaînements continuent même si l'onglet n'est pas au premier plan
@@ -2158,6 +2327,168 @@ async function preload() {
   for (const s of order) for (const t of s.tiles) {
     if (t && t.fileId && !buffers.has(t.fileId)) { try { await loadBuffer(t.fileId); } catch (e) { /* rien */ } }
   }
+}
+
+// ---------- Sauvegarde permanente dans un fichier (Chrome / Edge) ----------
+// L'emplacement est choisi une fois ; ensuite chaque modification y est écrite
+// automatiquement (quelques secondes après la dernière modification).
+const CAN_FS = typeof window.showSaveFilePicker === 'function';
+const bk = { handle: null, perm: 'none', dirty: false, timer: null, writing: false, last: 0, error: '' };
+const b64Cache = new Map();   // sons déjà encodés, pour ne pas tout réencoder à chaque sauvegarde
+async function fileB64(id) {
+  if (b64Cache.has(id)) return b64Cache.get(id);
+  const rec = await getFile(id);
+  if (!rec) return null;
+  const v = { name: rec.name, type: rec.type, data: await abToB64(rec.data) };
+  b64Cache.set(id, v);
+  return v;
+}
+async function buildBackupBlob() {
+  const used = usedFileIds();
+  const parts = ['{"app":"cartouchier","version":3,"savedAt":', JSON.stringify(new Date().toISOString()),
+    ',"state":', JSON.stringify(state), ',"files":{'];
+  let first = true;
+  for (const id of used) {
+    const f = await fileB64(id);
+    if (!f) continue;
+    parts.push((first ? '' : ',') + JSON.stringify(id) + ':' + JSON.stringify(f));
+    first = false;
+  }
+  parts.push('}}');
+  for (const id of [...b64Cache.keys()]) if (!used.has(id)) b64Cache.delete(id);
+  return new Blob(parts, { type: 'application/json' });
+}
+async function bkInit() {
+  if (!CAN_FS) { bkUI(); return; }
+  try { bk.handle = (await DB.get('kv', 'backupHandle')) || null; } catch (e) { bk.handle = null; }
+  if (bk.handle) {
+    try { bk.perm = await bk.handle.queryPermission({ mode: 'readwrite' }); } catch (e) { bk.perm = 'prompt'; }
+  }
+  bkUI();
+}
+function scheduleBackup() {
+  if (!bk.handle) return;
+  bk.dirty = true;
+  clearTimeout(bk.timer);
+  bk.timer = setTimeout(writeBackup, 4000);
+  bkUI();
+}
+async function writeBackup() {
+  clearTimeout(bk.timer);
+  if (!bk.handle) return;
+  if (bk.writing) { bk.timer = setTimeout(writeBackup, 2000); return; }
+  try { bk.perm = await bk.handle.queryPermission({ mode: 'readwrite' }); } catch (e) { bk.perm = 'prompt'; }
+  if (bk.perm !== 'granted') { bkUI(); return; }
+  bk.writing = true; bk.dirty = false; bkUI();
+  try {
+    const blob = await buildBackupBlob();
+    const w = await bk.handle.createWritable();
+    await w.write(blob);
+    await w.close();
+    bk.last = Date.now(); bk.error = '';
+  } catch (e) {
+    console.warn(e);
+    bk.error = e.message || 'erreur';
+    bk.dirty = true;
+  }
+  bk.writing = false;
+  bkUI();
+}
+async function bkAuthorize() {
+  if (!bk.handle) return;
+  try { bk.perm = await bk.handle.requestPermission({ mode: 'readwrite' }); } catch (e) { /* refusé */ }
+  if (bk.perm === 'granted') { bk.dirty = true; await writeBackup(); }
+  else toast('Accès au fichier de sauvegarde refusé');
+  bkUI();
+}
+const BK_TYPES = [{ description: 'Sauvegarde du Cartouchier', accept: { 'application/json': ['.json'] } }];
+async function bkSetHandle(h) {
+  bk.handle = h; bk.perm = 'granted';
+  try { await DB.put('kv', 'backupHandle', h); } catch (e) { toast('Le navigateur ne peut pas retenir ce fichier : à refaire à la prochaine ouverture'); }
+}
+async function bkChoose() {
+  try {
+    const h = await window.showSaveFilePicker({ suggestedName: 'cartouchier-sauvegarde.json', types: BK_TYPES });
+    await bkSetHandle(h);
+    bk.dirty = true;
+    await writeBackup();
+    toast(`Sauvegarde permanente : ${h.name}`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser cet emplacement'); }
+  bkUI();
+}
+async function bkOpenExisting() {
+  try {
+    const [h] = await window.showOpenFilePicker({ types: BK_TYPES, multiple: false });
+    if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') { toast('Accès au fichier refusé'); return; }
+    const file = await h.getFile();
+    if (file.size > 0) {
+      const ok = await importFile(file, true);
+      if (!ok) return;
+    }
+    await bkSetHandle(h);
+    bk.dirty = true;
+    await writeBackup();
+    toast(`Sauvegarde permanente : ${h.name}`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce fichier'); }
+  bkUI();
+}
+async function bkRestore() {
+  if (!bk.handle) return;
+  try {
+    if ((await bk.handle.requestPermission({ mode: 'read' })) !== 'granted') return;
+    await importFile(await bk.handle.getFile());
+  } catch (e) { toast('Lecture du fichier de sauvegarde impossible'); }
+}
+function bkStop() {
+  bk.handle = null; bk.dirty = false; clearTimeout(bk.timer);
+  DB.del('kv', 'backupHandle').catch(() => {});
+  bkUI();
+}
+const hhmm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function bkUI() {
+  const st = $('#bkStat');
+  const has = !!bk.handle;
+  const name = has ? bk.handle.name : '';
+  let txt = '', cls = '';
+  if (has) {
+    if (bk.perm !== 'granted') { txt = `Sauvegarde « ${name} » en pause : cliquer pour autoriser`; cls = 'warn'; }
+    else if (bk.writing) txt = 'Sauvegarde…';
+    else if (bk.error) { txt = `Échec de la sauvegarde : cliquer pour réessayer`; cls = 'warn'; }
+    else if (bk.dirty) txt = 'Modifications en attente de sauvegarde…';
+    else if (bk.last) txt = `Sauvegardé dans « ${name} » à ${hhmm(bk.last)}`;
+    else txt = `Sauvegarde : « ${name} »`;
+  }
+  st.hidden = !has;
+  st.textContent = txt;
+  st.className = 'bk-stat ' + cls;
+  // préférences
+  if (!$('#bkFile')) return;
+  $('#bkFile').textContent = has ? name : 'aucun';
+  $('#bkAuth').hidden = !has || bk.perm === 'granted';
+  $('#bkNow').hidden = !has || bk.perm !== 'granted';
+  $('#bkRestore').hidden = !has;
+  $('#bkStop').hidden = !has;
+  $('#bkChoose').hidden = !CAN_FS;
+  $('#bkOpen').hidden = !CAN_FS;
+  $('#bkHint').textContent = !CAN_FS
+    ? 'La sauvegarde permanente dans un fichier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
+    : !has ? 'Choisissez où enregistrer le fichier (par exemple un dossier iCloud ou une clé USB). Ensuite, chaque modification y est sauvegardée automatiquement.'
+      : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à ce fichier à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
+        : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. « Utiliser un fichier existant » charge son contenu à la place du contenu actuel.`;
+}
+function bindBackup() {
+  $('#bkChoose').addEventListener('click', bkChoose);
+  armed($('#bkOpen'), 'Confirmer : remplace le contenu actuel', bkOpenExisting);
+  $('#bkAuth').addEventListener('click', bkAuthorize);
+  $('#bkNow').addEventListener('click', () => { bk.dirty = true; writeBackup(); });
+  armed($('#bkRestore'), 'Confirmer : remplace le contenu actuel', bkRestore);
+  armed($('#bkStop'), 'Confirmer', bkStop);
+  $('#bkStat').addEventListener('click', () => {
+    if (!bk.handle) return;
+    if (bk.perm !== 'granted') bkAuthorize();
+    else { bk.dirty = true; writeBackup(); }
+  });
+  bkInit();
 }
 
 // ---------- Thèmes ----------
@@ -2312,7 +2643,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '15';
+const APP_VERSION = '16';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -2337,7 +2668,7 @@ async function init() {
   } catch (e) { console.warn(e); persist = false; }
   if (window.innerWidth < 980) { state.ui.left = false; state.ui.right = false; }
   // Chaque étape est protégée : une erreur n'empêche pas d'afficher la grille
-  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, syncMaster,
+  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, syncMaster,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }

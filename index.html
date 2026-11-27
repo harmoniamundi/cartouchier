@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="15">
-<link rel="stylesheet" href="app/style.css?v=15">
+<meta name="app-version" content="16">
+<link rel="stylesheet" href="app/style.css?v=16">
 </head>
 <body>
 <header class="top">
@@ -251,7 +251,7 @@
 </div>
 
 <footer class="status">
-  <span id="statusLeft"></span>
+  <span class="st-left"><span id="statusLeft"></span><button type="button" id="bkStat" class="bk-stat" hidden></button></span>
   <span class="hints">Glisser : déplacer (⌥ copier) · sur « En cours » : mettre en file · Échap fondu · ⇧Échap stop · ← → sets · clic droit : régler</span>
 </footer>
 
@@ -289,11 +289,23 @@
     <div class="row" id="permRow"><button type="button" id="outPerm" class="btn small">Afficher les noms des cartes son</button></div>
     <p class="hint" id="outHint"></p>
     <h3>Sauvegarde</h3>
+    <div class="bk-box">
+      <div class="row"><span>Fichier de sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
+      <div class="row">
+        <button type="button" id="bkChoose" class="btn small" title="Choisir le dossier et le nom du fichier où le Cartouchier se sauvegarde en continu">Choisir l'emplacement…</button>
+        <button type="button" id="bkOpen" class="btn small" title="Reprendre un fichier de sauvegarde déjà créé : son contenu est chargé, puis il est tenu à jour">Utiliser un fichier existant…</button>
+        <button type="button" id="bkAuth" class="btn small primary" hidden>Autoriser l'accès</button>
+        <button type="button" id="bkNow" class="btn small" hidden>Sauvegarder maintenant</button>
+        <button type="button" id="bkRestore" class="btn small" hidden title="Recharger le contenu du fichier de sauvegarde à la place du contenu actuel">Restaurer depuis ce fichier</button>
+        <button type="button" id="bkStop" class="btn small danger" hidden title="Ne plus sauvegarder dans ce fichier (le fichier n'est pas effacé)">Arrêter</button>
+      </div>
+      <p class="hint" id="bkHint"></p>
+    </div>
     <div class="row">
       <button type="button" id="exportBtn" class="btn">Exporter tout</button>
       <button type="button" id="importBtn" class="btn">Importer…</button>
     </div>
-    <p class="hint">La sauvegarde (.json) contient tous les sets, les sons et les notes. L'import remplace le contenu actuel.</p>
+    <p class="hint">Exporter crée une copie ponctuelle (.json) : sets, sons, notes, thèmes. Importer remplace le contenu actuel.</p>
     <h3>Raccourcis et gestes</h3>
     <ul class="keys">
       <li><kbd>A</kbd> <kbd>Z</kbd> <kbd>E</kbd> … lancent les sons, dans l'ordre du clavier AZERTY</li>
@@ -312,6 +324,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=15"></script>
+<script src="app/app.js?v=16"></script>
 </body>
 </html>
