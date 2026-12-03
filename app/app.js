@@ -760,9 +760,11 @@ function goSet(i) {
   state.current = (i + state.sets.length) % state.sets.length;
   save(); render();
 }
+// En haut : uniquement le nom du set affiché (la liste complète est dans le panneau de gauche)
 function renderTabs() {
-  $('#tabs').innerHTML = state.sets.map((s, i) =>
-    `<button class="tab${i === state.current ? ' active' : ''}${setIsLive(s) ? ' live' : ''}" data-i="${i}">${esc(s.name)}</button>`).join('');
+  const s = curSet();
+  $('#setTitleName').textContent = s.name;
+  $('#setTitle').classList.toggle('live', setIsLive(s));
 }
 function renderSetList() {
   $('#setList').innerHTML = state.sets.map((s, i) => {
@@ -1283,9 +1285,9 @@ function sourcesEmptied(slots) {
 function dropTargetAt(x, y) {
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
-  return el.closest('.tile, .set-item, .tab, .pill, #onair');
+  return el.closest('.tile, .set-item, .pill, #onair');
 }
-const isSetTarget = tg => !!tg && (tg.classList.contains('set-item') || tg.classList.contains('tab'));
+const isSetTarget = tg => !!tg && tg.classList.contains('set-item');
 // Vers un set : copie par défaut, ⌘ pour déplacer. Dans la grille : déplacement, ⌥ pour copier.
 const dragCopies = (tg, e) => (isSetTarget(tg) ? !e.metaKey : e.altKey);
 const OVER_CLS = ['over', 'over-swap', 'over-copy'];
@@ -2229,7 +2231,8 @@ function fillSetPanel() {
 }
 function bindSetPanel() {
   $('#setList').addEventListener('click', e => { const b = e.target.closest('.set-item'); if (b) goSet(+b.dataset.i); });
-  $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) goSet(+b.dataset.i); });
+  $('#setTitle').addEventListener('click', () => togglePanel('left'));
+  $('#addSounds').addEventListener('click', () => { pickTarget = null; $('#filePick').click(); });
   $('#addSet').addEventListener('click', () => {
     state.sets.push(newSet('Set ' + (state.sets.length + 1)));
     goSet(state.sets.length - 1);
@@ -3068,7 +3071,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '21';
+const APP_VERSION = '22';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
